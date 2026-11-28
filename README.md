@@ -1,5 +1,7 @@
 # 2D-Zone v3 — A Professional 2D Game Engine for Android, Built From Scratch in Kotlin
 
+[![CI](https://github.com/surafel5509-del/2D-Zone/actions/workflows/ci.yml/badge.svg)](https://github.com/surafel5509-del/2D-Zone/actions/workflows/ci.yml)
+
 **2D-Zone** is a professional, full working 2D game engine for Android written in Kotlin **from scratch** —
 no Unity, no Godot, no libGDX, no game-maker templates. It is a real engine (GPU renderer, game loop,
 physics, scene graph, tilemaps, input, audio, particles, animation, tweening, camera, UI, combat,
@@ -150,6 +152,21 @@ Command line (with a local Gradle ≥ 8.2):
 ```bash
 gradle :sample:assembleDebug
 adb install sample/build/outputs/apk/debug/sample-debug.apk
+```
+
+### Tests & CI
+
+Every push runs the **GitHub Actions** workflow ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)):
+it executes the engine unit test suite and builds the sample APK, which you can
+download from the workflow's **artifacts** (`2D-Zone-debug-apk`).
+
+The engine ships with unit tests for the core systems — math (`Vector2`, `Mathf`,
+`Rect2`, `Curve`, `Easing`), collision (`Collisions`, `SpatialHash`), AI
+(`PathFinder`, `Steering2D`), gameplay (`Health`), data (`Locale`, `Pool`) — 68
+tests in `engine/src/test/java`. Run them locally with:
+
+```bash
+gradle :engine:testDebugUnitTest
 ```
 
 ### Controls
