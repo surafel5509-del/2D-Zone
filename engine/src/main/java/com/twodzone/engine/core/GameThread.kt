@@ -51,6 +51,7 @@ internal class GameThread(
             var frameDt = (frameStart - lastTime) / 1_000_000_000f
             lastTime = frameStart
             if (frameDt > 0.25f) frameDt = 0.25f   // avoid spiral of death
+            game.stats.frameMs = frameDt * 1000f
 
             // --- fixed-timestep updates
             val updateStart = System.nanoTime()

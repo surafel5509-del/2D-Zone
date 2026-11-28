@@ -14,11 +14,18 @@
 │             CanvasBackend (software fallback) · EGLWindow      │
 │  physics    Solver: move-and-slide, impulses, areas, rays,     │
 │             spatial-hash broadphase                            │
+│  gameplay   Health, Hitbox/Hurtbox combat pair, Timer node     │
+│  ai         PathFinder (A*), Steering2D behaviors              │
 │  animation  Keyframe AnimationClip/Player, StateMachine        │
 │  input      Action map, keys, touches, virtual controls        │
-│  audio      SoundPool + MediaPlayer + WAV synth + positional   │
+│  audio      SoundPool + MediaPlayer + WAV synth + buses +      │
+│             positional playback                                │
+│  core+data  Locale (i18n), SaveSystem (key-value store)        │
+│  tools      Console/DevConsole, PerfGraph, InputViewer,        │
+│             Screenshot, TileEditor                             │
 │  ui         Screen-space widgets                               │
 │  tween      Easing + tween manager                             │
+│  math       Vector2, Rect2, Mathf, Easing, Curve               │
 │  util       Object pool                                        │
 │  debug      Profiler overlay                                   │
 └────────────────────────────────────────────────────────────────┘
@@ -39,7 +46,8 @@ GameThread (fixed timestep, default 60 Hz)
  │   │       │   ├─ broadphase rebuild (spatial hash)
  │   │       │   ├─ kinematics → moveAndSlide(velocity*dt) + rigid pushing
  │   │       │   ├─ rigid bodies → integrate + broadphase-paired impulses
- │   │       │   └─ areas → overlap diff → bodyEntered/bodyExited signals
+ │   │       │   └─ areas → overlap diff (body↔body & area↔area)  │
+│   │       │       → bodyEntered/bodyExited + Hurtbox.hit       │
  │   │       ├─ Camera2D.updateCamera(dt)  // follow + limits + shake
  │   │       └─ flush queueFree()
  │   └─ Input.endFrame()                   // clears just-pressed edges
@@ -102,6 +110,50 @@ Collision layers: bodies have `layer` / `mask` bitmasks; tile collision applies 
 - `AnimationPlayer` is a `Node` that plays clips (loop/ping speed, `finished` signal).
 - `StateMachine` is a plain FSM (states with enter/update/exit + conditional transitions) for
   player/AI logic.
+
+## Combat & Gameplay
+
+`gameplay/` provides the pieces of a combat system, decoupled from any game:
+
+- **`Health`** — a plain component (not a node): `damage(n)`, `heal(n)`, `kill()`, `reset()`
+  with `changed(current)` and `died` signals.
+- **`Hitbox`** — an `Area2D` dealing damage (layer 64 by convention), with an `enabled` flag.
+- **`Hurtbox`** — an `Area2D` receiving damage (layer 128). The physics world's area↔area pass
+  detects hitbox/hurtbox overlaps and fires `hurtbox.hit(hitbox)`; retriggering only happens after
+  the hitbox leaves and re-enters.
+- **`Timer`** — a node that counts down and fires a `timeout` signal (`start`, `stop`, `reset`,
+  `repeat`).
+
+## AI
+
+- **`PathFinder`** — A\* over a tile grid (`findPath` returns a column/row waypoint list, capped by
+  `maxNodes`). Constructed with an `isBlocked(col, row)` predicate, so it works with any grid.
+- **`Steering2D`** — velocity steering behaviors: `seek`, `flee`, `arrive` (with slow radius),
+  `wander`, and `limit` (speed clamp).
+
+The sample's `Chaser` combines both: it re-paths with A\* toward the player every ~0.5 s and
+follows waypoints with `arrive` steering.
+
+## Tooling (`tools/`)
+
+- **`Console`** — command registry: `register(name, help) { args -> result }`, `execute(line)`,
+  `log()`, `output` history, quick-command chips.
+- **`DevConsole`** — an engine-drawn console overlay (toggle key, command input, scrollable
+  output, tappable quick commands).
+- **`PerfGraph`** — rolling frame-time graph with a budget line and spike markers, fed from
+  `GameStats.frameMs`.
+- **`InputViewer`** — live key/touch/action state display.
+- **`Screenshot`** — PixelCopy capture (API 26+) of the `GameView` surface to a PNG in the app's
+  external Pictures directory.
+- **`TileEditor`** — paints a `TileMap` from touch (drag to paint, two-finger drag pans the
+  camera); emits `painted(col, row, id)`.
+
+## Localization & Saves
+
+- **`Locale`** — translation tables per language with `tr(key)` / `tr(key, n)` (plural forms),
+  fallback language, live language switching. The sample ships English + Amharic.
+- **`SaveSystem`** — typed key-value persistence over `SharedPreferences`
+  (`getString/putInt/putJSON/…`).
 
 ## Serialization
 

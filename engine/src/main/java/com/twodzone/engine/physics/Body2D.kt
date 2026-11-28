@@ -34,6 +34,12 @@ abstract class Body2D(name: String = "Body2D") : Node2D(name) {
     /** One-way platform: only blocks bodies moving downward onto its top. */
     var oneWay: Boolean = false
 
+    /**
+     * When true, this area also detects other areas (hitbox/hurtbox pairs).
+     * Area-vs-area detection happens if either side sets this flag.
+     */
+    var detectAreas: Boolean = false
+
     fun collidesWith(other: Body2D): Boolean =
         (layer and other.mask) != 0 && (other.layer and mask) != 0
 
@@ -176,7 +182,7 @@ open class Area2D(name: String = "Area2D") : Body2D(name) {
         }
         // Detect enters.
         for (other in allBodies) {
-            if (other === this || other is Area2D) continue
+            if (other === this || other is Area2D && !detectAreas && !other.detectAreas) continue
             if (!other.active || other.scene == null) continue
             if (!collidesWith(other)) continue
             if (!overlapping.contains(other) && overlapsNow(other)) {
@@ -187,9 +193,13 @@ open class Area2D(name: String = "Area2D") : Body2D(name) {
     }
 
     private fun overlapsNow(other: Body2D): Boolean {
+        // Areas are sensor-only; use global positions so they can be parented
+        // to moving entities. Other bodies are root-level (world = position).
         val a = shape
         val b = other.shape
-        return Collisions.overlaps(a, position.x, position.y, b, other.position.x, other.position.y)
+        val gp = globalPosition()
+        val op = if (other is Area2D) other.globalPosition() else other.position
+        return Collisions.overlaps(a, gp.x, gp.y, b, op.x, op.y)
     }
 
     fun clearOverlaps() {

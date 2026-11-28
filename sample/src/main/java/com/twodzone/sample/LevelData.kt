@@ -8,7 +8,7 @@ package com.twodzone.sample
  * Entity legend:
  *   'P' player spawn, 'E' enemy, 'C' coin, 'K' checkpoint, 'G' goal,
  *   'M' horizontal moving platform, 'V' vertical moving platform,
- *   'B' physics crate
+ *   'B' physics crate, 'H' chaser enemy (A* pathfinding hunter)
  */
 object LevelData {
 
@@ -54,6 +54,7 @@ object LevelData {
         set(13, 15, 'B')
         set(14, 15, 'B')
         set(18, 15, 'E')
+        set(22, 15, 'H')
 
         // ---- 29..42 second field --------------------------------------------
         ground(29, 42)
@@ -121,6 +122,7 @@ object LevelData {
         // ---- 135..144 enemy pair -------------------------------------------
         ground(135, 144)
         set(138, 15, 'E')
+        set(134, 15, 'H')
         set(141, 15, 'E')
         coins(137 to 14)
 

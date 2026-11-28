@@ -4,6 +4,7 @@ import com.twodzone.engine.graphics.Colors
 import com.twodzone.engine.graphics.TextLabel
 import com.twodzone.engine.ui.UIButton
 import com.twodzone.engine.ui.UIPanel
+import com.twodzone.engine.core.Locale
 import com.twodzone.engine.core.Scene
 import com.twodzone.sample.PlatformerGame
 
@@ -33,7 +34,7 @@ class PauseMenu : Scene("PauseMenu") {
         addChild(panel)
 
         val title = TextLabel("Title")
-        title.text = "GAME PAUSED"
+        title.text = Locale.tr("paused")
         title.fontSize = 16f
         title.align = TextLabel.Align.CENTER
         title.position.set(240f, 108f)
@@ -41,7 +42,7 @@ class PauseMenu : Scene("PauseMenu") {
         addChild(title)
 
         val resume = UIButton("Resume")
-        resume.text = "RESUME"
+        resume.text = Locale.tr("resume")
         resume.width = 140f
         resume.height = 26f
         resume.position.set(240f, 138f)
@@ -49,7 +50,7 @@ class PauseMenu : Scene("PauseMenu") {
         addChild(resume)
 
         val quit = UIButton("Quit")
-        quit.text = "QUIT"
+        quit.text = Locale.tr("quit")
         quit.width = 140f
         quit.height = 26f
         quit.position.set(240f, 172f)
@@ -87,6 +88,12 @@ class WinScene(
     }
 
     override fun onEnter() {
+        val g = game as PlatformerGame
+        val oldBest = g.saves.getInt("best", 0)
+        val isNewBest = score > oldBest
+        if (isNewBest) g.saves.putInt("best", score)
+        val best = if (isNewBest) score else oldBest
+
         val dim = UIPanel("Dim")
         dim.width = 480f
         dim.height = 270f
@@ -102,7 +109,7 @@ class WinScene(
         addChild(panel)
 
         val title = TextLabel("Title")
-        title.text = "LEVEL COMPLETE!"
+        title.text = Locale.tr("complete")
         title.fontSize = 16f
         title.color = Colors.YELLOW
         title.align = TextLabel.Align.CENTER
@@ -111,30 +118,39 @@ class WinScene(
         addChild(title)
 
         val stats = TextLabel("Stats")
-        stats.text = "SCORE ${score.toString().padStart(6, '0')}   COINS $coins"
+        stats.text = "${Locale.tr("score")} ${score.toString().padStart(6, '0')}   " +
+            "${Locale.tr("coins")} $coins"
         stats.fontSize = 9f
         stats.align = TextLabel.Align.CENTER
         stats.position.set(240f, 122f)
         addChild(stats)
 
+        val bestLabel = TextLabel("Best")
+        bestLabel.text = if (isNewBest) Locale.tr("newbest") else "${Locale.tr("best")} $best"
+        bestLabel.fontSize = 9f
+        bestLabel.color = Colors.YELLOW
+        bestLabel.align = TextLabel.Align.CENTER
+        bestLabel.position.set(240f, 136f)
+        addChild(bestLabel)
+
         val again = UIButton("Again")
-        again.text = "PLAY AGAIN"
+        again.text = Locale.tr("again")
         again.width = 150f
         again.height = 26f
-        again.position.set(240f, 158f)
+        again.position.set(240f, 162f)
         again.onClick.connect {
-            (game as PlatformerGame).sfx.stopMusic()
+            g.sfx.stopMusic()
             game.sceneManager.switch(LevelScene())
         }
         addChild(again)
 
         val menu = UIButton("Menu")
-        menu.text = "MENU"
+        menu.text = Locale.tr("menu")
         menu.width = 150f
         menu.height = 26f
-        menu.position.set(240f, 190f)
+        menu.position.set(240f, 194f)
         menu.onClick.connect {
-            (game as PlatformerGame).sfx.stopMusic()
+            g.sfx.stopMusic()
             game.sceneManager.switch(MenuScene())
         }
         addChild(menu)

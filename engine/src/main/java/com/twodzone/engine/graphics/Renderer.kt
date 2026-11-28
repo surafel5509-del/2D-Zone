@@ -212,6 +212,21 @@ class Renderer(val config: EngineConfig, private val holder: SurfaceHolder) {
         return out
     }
 
+    /**
+     * Converts *virtual screen* pixels (the coordinates input events use) to
+     * world coordinates through [camera] (or identity without one).
+     */
+    fun virtualToWorld(vx: Float, vy: Float, camera: Camera2D?, out: Vector2): Vector2 {
+        if (camera != null) {
+            out.x = camera.renderX + (vx - virtualWidth * 0.5f) / camera.zoom
+            out.y = camera.renderY + (vy - virtualHeight * 0.5f) / camera.zoom
+        } else {
+            out.x = vx
+            out.y = vy
+        }
+        return out
+    }
+
     // --------------------------------------------------------------- drawing
 
     /**

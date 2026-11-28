@@ -95,6 +95,17 @@ class Input {
         justReleased.clear()
     }
 
+    /** All action names seen so far (bindings, holds, programmatic). */
+    fun knownActions(): Set<String> {
+        val all = HashSet<String>()
+        all.addAll(pressedMap.keys)
+        all.addAll(keyHolds.keys)
+        all.addAll(touchHolds.keys)
+        all.addAll(forced)
+        for (list in keyBindings.values) all.addAll(list)
+        return all
+    }
+
     // ---------------------------------------------------------------- keys
 
     private val keyBindings = HashMap<Int, MutableList<String>>()
@@ -107,6 +118,9 @@ class Input {
     }
 
     fun handleKeyDown(keyCode: Int): Boolean {
+        for (i in keyListeners.indices.reversed()) {
+            if (keyListeners[i].onKeyDown(keyCode)) return true
+        }
         if (!keysDown.add(keyCode)) return true   // repeat: already handled
         val actions = keyBindings[keyCode] ?: return false
         for (a in actions) holdKey(a)
@@ -114,6 +128,9 @@ class Input {
     }
 
     fun handleKeyUp(keyCode: Int): Boolean {
+        for (i in keyListeners.indices.reversed()) {
+            if (keyListeners[i].onKeyUp(keyCode)) return true
+        }
         if (!keysDown.remove(keyCode)) return false
         val actions = keyBindings[keyCode] ?: return false
         for (a in actions) releaseKey(a)
@@ -123,6 +140,27 @@ class Input {
     fun clearKeys() {
         for (keyCode in HashSet(keysDown)) handleKeyUp(keyCode)
         keysDown.clear()
+    }
+
+    // --------------------------------------------------------- key listeners
+
+    /**
+     * Raw key listeners (e.g. the dev console's text input). Dispatched on the
+     * game thread after action handling; return true to consume.
+     */
+    interface KeyListener {
+        fun onKeyDown(keyCode: Int): Boolean
+        fun onKeyUp(keyCode: Int): Boolean
+    }
+
+    private val keyListeners = ArrayList<KeyListener>()
+
+    fun addKeyListener(listener: KeyListener) {
+        if (!keyListeners.contains(listener)) keyListeners.add(listener)
+    }
+
+    fun removeKeyListener(listener: KeyListener) {
+        keyListeners.remove(listener)
     }
 
     // --------------------------------------------------------------- touch

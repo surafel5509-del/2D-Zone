@@ -43,10 +43,17 @@ class Player(private val level: LevelScene) : KinematicBody2D("Player") {
     var facingRight: Boolean = true
         private set
 
-    var health: Int = 3
-        private set
+    /** Health pool (engine Health component). */
+    val health = com.twodzone.engine.gameplay.Health(3)
 
-    val maxHealth: Int = 3
+    /** Receives damage from enemy [com.twodzone.engine.gameplay.Hitbox]s. */
+    val hurtbox = com.twodzone.engine.gameplay.Hurtbox("PlayerHurtbox")
+
+    /** Dev-console invulnerability. */
+    var godMode: Boolean = false
+
+    /** Dev-console movement multiplier. */
+    var speedScale: Float = 1f
 
     private val sprite = AnimatedSprite2D("PlayerSprite")
 
@@ -67,6 +74,8 @@ class Player(private val level: LevelScene) : KinematicBody2D("Player") {
         gravityScale = 1f
         zIndex = 10
         addChild(sprite)
+        addChild(hurtbox)
+        hurtbox.shape = CollisionShape.Box(5f, 7f)
     }
 
     override fun onReady() {
@@ -79,6 +88,11 @@ class Player(private val level: LevelScene) : KinematicBody2D("Player") {
         sprite.addAnimation("attack", gfx.heroAttack, 9f, loop = false)
         sprite.addAnimation("hurt", listOf(gfx.heroHurt), 1f)
         sprite.play("idle")
+
+        // Combat: enemy hitboxes damage us through the hurtbox.
+        hurtbox.hit.connect { hitbox ->
+            hurt(hitbox.globalPosition().x)
+        }
     }
 
     // ---------------------------------------------------------------- update
@@ -99,7 +113,7 @@ class Player(private val level: LevelScene) : KinematicBody2D("Player") {
         if (move != 0f) facingRight = move > 0f
 
         val accel = if (isOnFloor) ACCEL_GROUND else ACCEL_AIR
-        velocity.x = Mathf.moveToward(velocity.x, move * RUN_SPEED, accel * delta)
+        velocity.x = Mathf.moveToward(velocity.x, move * RUN_SPEED * speedScale, accel * delta)
         if (isOnFloor && move == 0f) {
             velocity.x = Mathf.moveToward(velocity.x, 0f, FRICTION * delta)
         }
@@ -191,6 +205,7 @@ class Player(private val level: LevelScene) : KinematicBody2D("Player") {
     }
 
     private fun checkEnemyContact() {
+        // Stomp detection only — side damage flows through the Hurtbox.
         val pb = getAABB()
         for (enemy in level.enemies) {
             if (enemy.dead) continue
@@ -203,8 +218,6 @@ class Player(private val level: LevelScene) : KinematicBody2D("Player") {
                 level.addScore(250)
                 level.playSound("stomp")
                 level.fx.dustAt(enemy.position.x, enemy.position.y, 10)
-            } else {
-                hurt(enemy.position.x)
             }
         }
     }
@@ -249,11 +262,11 @@ class Player(private val level: LevelScene) : KinematicBody2D("Player") {
     // ------------------------------------------------------------- reactions
 
     fun hurt(fromX: Float) {
-        if (invulnTimer > 0f || state == State.DEAD) return
+        if (godMode || invulnTimer > 0f || state == State.DEAD) return
 
-        health--
-        level.onPlayerHurt(health)
-        if (health <= 0) {
+        health.damage(1)
+        level.onPlayerHurt(health.current)
+        if (health.isDead) {
             kill()
             return
         }
@@ -268,10 +281,11 @@ class Player(private val level: LevelScene) : KinematicBody2D("Player") {
     }
 
     fun kill() {
-        if (state == State.DEAD) return
+        if (godMode || state == State.DEAD) return
         state = State.DEAD
         deadTimer = 1.1f
         velocity.set(0f, -290f)
+        health.kill()
         level.onPlayerHurt(0)
         level.playSound("hurt")
         level.camera?.shake(9f, 0.35f)
@@ -280,7 +294,7 @@ class Player(private val level: LevelScene) : KinematicBody2D("Player") {
     fun respawnAt(x: Float, y: Float) {
         position.set(x, y)
         velocity.setZero()
-        health = maxHealth
+        health.reset()
         state = State.IDLE
         invulnTimer = 1.5f
         hurtTimer = 0f

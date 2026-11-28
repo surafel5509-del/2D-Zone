@@ -44,6 +44,15 @@ abstract class Game {
     /** Frame statistics (fps, counters). */
     val stats = GameStats()
 
+    /** Built-in developer console (commands + history). See tools.DevConsole. */
+    val console = com.twodzone.engine.tools.Console()
+
+    /**
+     * Scales simulation speed (0.5 = slow motion, 2 = fast). Rendering is
+     * unaffected. Set from the dev console or game code.
+     */
+    var timeScale: Float = 1f
+
     /** Called once when the game view is created. */
     open fun onCreate() {}
 
@@ -71,8 +80,9 @@ abstract class Game {
 
     internal fun tickUpdate(dt: Float) {
         input.dispatchPending()
-        tweens.update(dt)
-        sceneManager.update(dt)
+        val scaledDt = dt * timeScale.coerceIn(0f, 10f)
+        tweens.update(scaledDt)
+        sceneManager.update(scaledDt)
         input.endFrame()
         stats.updateCount++
     }

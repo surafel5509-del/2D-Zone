@@ -7,19 +7,39 @@ import android.media.SoundPool
 import java.io.File
 
 /**
- * Sound effects (SoundPool, low latency) and streamed music (MediaPlayer).
- * Sounds are loaded from WAV files — see [WavSynth] for procedural generation.
+ * Sound effects (SoundPool, low latency) and streamed music (MediaPlayer),
+ * with mixing buses (MASTER / SFX / MUSIC / UI). Sounds are loaded from WAV
+ * files — see [WavSynth] for procedural generation.
  */
 class AudioEngine(private val context: Context) {
 
+    enum class AudioBus { MASTER, SFX, MUSIC, UI }
+
     private val soundPool: SoundPool
     private val sounds = HashMap<String, Int>()
+    private val busOfSound = HashMap<String, AudioBus>()
     private var music: MediaPlayer? = null
 
-    var sfxVolume: Float = 1f
-    var musicVolume: Float = 0.7f
+    private val busVolume = HashMap<AudioBus, Float>()
+
+    var sfxVolume: Float
+        get() = busVolume[AudioBus.SFX] ?: 1f
+        set(value) {
+            busVolume[AudioBus.SFX] = value
+        }
+
+    var musicVolume: Float
+        get() = busVolume[AudioBus.MUSIC] ?: 0.7f
+        set(value) {
+            busVolume[AudioBus.MUSIC] = value
+        }
 
     init {
+        busVolume[AudioBus.MASTER] = 1f
+        busVolume[AudioBus.SFX] = 1f
+        busVolume[AudioBus.MUSIC] = 0.7f
+        busVolume[AudioBus.UI] = 1f
+
         val attrs = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_GAME)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
@@ -30,17 +50,28 @@ class AudioEngine(private val context: Context) {
             .build()
     }
 
+    fun setBusVolume(bus: AudioBus, volume: Float) {
+        busVolume[bus] = volume.coerceIn(0f, 1f)
+    }
+
+    fun getBusVolume(bus: AudioBus): Float = busVolume[bus] ?: 1f
+
+    private fun busGain(bus: AudioBus): Float =
+        (busVolume[bus] ?: 1f) * (busVolume[AudioBus.MASTER] ?: 1f)
+
     /** Loads a WAV file and registers it under [name]. */
-    fun loadSound(name: String, file: File): Int {
+    fun loadSound(name: String, file: File, bus: AudioBus = AudioBus.SFX): Int {
         val id = soundPool.load(file.absolutePath, 1)
         sounds[name] = id
+        busOfSound[name] = bus
         return id
     }
 
     /** Plays a registered sound. [pan] in -1 (left) .. 1 (right). */
     fun play(name: String, volume: Float = 1f, pitch: Float = 1f, pan: Float = 0f) {
         val id = sounds[name] ?: return
-        val v = (volume * sfxVolume).coerceIn(0f, 1f)
+        val bus = busOfSound[name] ?: AudioBus.SFX
+        val v = (volume * busGain(bus)).coerceIn(0f, 1f)
         val p = pan.coerceIn(-1f, 1f)
         val left = v * (1f - p.coerceAtLeast(0f))
         val right = v * (1f + p.coerceAtMost(0f))

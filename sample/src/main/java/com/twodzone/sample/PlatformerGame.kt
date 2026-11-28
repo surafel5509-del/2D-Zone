@@ -17,16 +17,25 @@ class PlatformerGame : Game() {
     lateinit var sfx: GameAudio
         private set
 
+    lateinit var saves: com.twodzone.engine.core.SaveSystem
+        private set
+
     override fun onCreate() {
         config.virtualWidth = 480
         config.virtualHeight = 270
         config.targetFps = 60
+
+        // Localization + persistent saves.
+        I18n.install()
+        saves = com.twodzone.engine.core.SaveSystem(view.context)
+        com.twodzone.engine.core.Locale.language = saves.getString("lang", "en")
 
         // Procedural graphics + sound: no binary assets needed.
         gfx = GameAssets()
         sfx = GameAudio(view.context, audio)
 
         bindKeys()
+        ConsoleCommands.install(this)
         sceneManager.switch(MenuScene())
     }
 

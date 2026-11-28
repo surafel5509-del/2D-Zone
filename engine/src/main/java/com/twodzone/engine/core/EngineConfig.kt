@@ -56,6 +56,9 @@ class GameStats {
     /** Smoothed duration of one render pass, milliseconds. */
     var renderMs: Float = 0f
 
+    /** Raw frame delta of the last rendered frame, milliseconds. */
+    var frameMs: Float = 16.7f
+
     /** Total updates since startup. */
     var updateCount: Long = 0
 

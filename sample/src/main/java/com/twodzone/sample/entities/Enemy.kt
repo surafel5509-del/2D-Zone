@@ -8,9 +8,10 @@ import com.twodzone.sample.scenes.LevelScene
 
 /**
  * A walking blob enemy: patrols ledges, chases the player when close,
- * can be stomped or cut down with the attack.
+ * can be stomped or cut down with the attack. Carries a [Hitbox] so player
+ * [Hurtbox]s take damage on contact.
  */
-class Enemy(
+open class Enemy(
     private val level: LevelScene,
     startX: Float,
     startY: Float
@@ -27,9 +28,12 @@ class Enemy(
     var dead: Boolean = false
         private set
 
-    private val sprite = AnimatedSprite2D("EnemySprite")
-    private var dir = -1f
-    private var deadTimer = 0f
+    protected val sprite = AnimatedSprite2D("EnemySprite")
+    protected var dir = -1f
+    protected var deadTimer = 0f
+
+    /** Damage source for the player's [com.twodzone.engine.gameplay.Hurtbox]. */
+    val hitbox = com.twodzone.engine.gameplay.Hitbox("EnemyHitbox")
 
     init {
         position.set(startX, startY)
@@ -38,6 +42,9 @@ class Enemy(
         gravityScale = 1f
         zIndex = 8
         addChild(sprite)
+        addChild(hitbox)
+        hitbox.shape = CollisionShape.Box(5.5f, 4.5f)
+        hitbox.damage = 1
     }
 
     override fun onReady() {
@@ -102,6 +109,7 @@ class Enemy(
         deadTimer = 0.45f
         velocity.setZero()
         shape = CollisionShape.Box(6f, 2f)
+        hitbox.enabled = false
         sprite.region = (game as PlatformerGame).gfx.enemyFlat
         level.playSound("stomp")
     }

@@ -1,6 +1,8 @@
 package com.twodzone.sample.gfx
 
 import android.graphics.Color
+import com.twodzone.engine.graphics.Texture
+import com.twodzone.engine.graphics.TextureAtlas
 import com.twodzone.engine.graphics.TextureRegion
 
 /**
@@ -28,8 +30,8 @@ class GameAssets {
         'r' to Color.rgb(214, 72, 64)
     )
 
-    private fun heroFrame(head: List<String>, torso: List<String>, legs: List<String>) =
-        TextureRegion.of(PixelArt.sprite(head + torso + legs, heroPalette))
+    private fun heroTexture(head: List<String>, torso: List<String>, legs: List<String>): Texture =
+        PixelArt.sprite(head + torso + legs, heroPalette)
 
     private val heroHead = listOf(
         "...hhhhh....",
@@ -108,27 +110,36 @@ class GameAssets {
         "............"
     )
 
-    val heroIdle: List<TextureRegion> = listOf(
-        heroFrame(heroHead, heroTorso, legsStand),
-        heroFrame(heroHead, heroTorso, legsRunB)
+    // The hero's frames packed into one atlas (TextureAtlas engine tool).
+    private val heroPacked = TextureAtlas.pack(
+        listOf(
+            heroTexture(heroHead, heroTorso, legsStand),         // 0
+            heroTexture(heroHead, heroTorso, legsRunB),          // 1
+            heroTexture(heroHead, heroTorso, legsRunA),          // 2
+            heroTexture(heroHead, heroTorso, legsRunB),          // 3
+            heroTexture(heroHead, heroTorso, legsRunA),          // 4
+            heroTexture(heroHead, heroTorso, legsStand),         // 5
+            heroTexture(heroHead, heroTorso, legsJump),          // 6
+            heroTexture(heroHead, heroTorso, legsFall),          // 7
+            heroTexture(heroHead, heroTorsoAttack1, legsStand),  // 8
+            heroTexture(heroHead, heroTorsoAttack2, legsRunA),   // 9
+            heroTexture(heroHeadHurt, heroTorso, legsFall)       // 10
+        )
     )
+
+    val heroIdle: List<TextureRegion> = listOf(heroPacked.regions[0], heroPacked.regions[1])
 
     val heroRun: List<TextureRegion> = listOf(
-        heroFrame(heroHead, heroTorso, legsRunA),
-        heroFrame(heroHead, heroTorso, legsRunB),
-        heroFrame(heroHead, heroTorso, legsRunA),
-        heroFrame(heroHead, heroTorso, legsStand)
+        heroPacked.regions[2], heroPacked.regions[3],
+        heroPacked.regions[4], heroPacked.regions[5]
     )
 
-    val heroJump: TextureRegion = heroFrame(heroHead, heroTorso, legsJump)
-    val heroFall: TextureRegion = heroFrame(heroHead, heroTorso, legsFall)
+    val heroJump: TextureRegion = heroPacked.regions[6]
+    val heroFall: TextureRegion = heroPacked.regions[7]
 
-    val heroAttack: List<TextureRegion> = listOf(
-        heroFrame(heroHead, heroTorsoAttack1, legsStand),
-        heroFrame(heroHead, heroTorsoAttack2, legsRunA)
-    )
+    val heroAttack: List<TextureRegion> = listOf(heroPacked.regions[8], heroPacked.regions[9])
 
-    val heroHurt: TextureRegion = heroFrame(heroHeadHurt, heroTorso, legsFall)
+    val heroHurt: TextureRegion = heroPacked.regions[10]
 
     // ---------------------------------------------------------------- enemy
     private val enemyPalette = mapOf(

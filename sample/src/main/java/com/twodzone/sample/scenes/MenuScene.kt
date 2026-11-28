@@ -1,5 +1,6 @@
 package com.twodzone.sample.scenes
 
+import com.twodzone.engine.core.Locale
 import com.twodzone.engine.core.Scene
 import com.twodzone.engine.graphics.AnimatedSprite2D
 import com.twodzone.engine.graphics.Colors
@@ -7,6 +8,7 @@ import com.twodzone.engine.graphics.ParallaxLayer
 import com.twodzone.engine.graphics.TextLabel
 import com.twodzone.engine.graphics.TileMap
 import com.twodzone.engine.graphics.TileSet
+import com.twodzone.engine.tools.DevConsole
 import com.twodzone.engine.ui.UIButton
 import com.twodzone.sample.PlatformerGame
 
@@ -96,28 +98,67 @@ class MenuScene : Scene("Menu") {
         addChild(title)
 
         subtitle = TextLabel("Subtitle")
-        subtitle.text = "A COMPLETE 2D GAME ENGINE - FROM SCRATCH IN KOTLIN"
+        subtitle.text = Locale.tr("subtitle")
         subtitle.fontSize = 8f
         subtitle.align = TextLabel.Align.CENTER
         subtitle.position.set(240f, 96f)
         addChild(subtitle)
 
+        val best = TextLabel("Best")
+        best.text = "${Locale.tr("best")} ${(game as PlatformerGame).saves.getInt("best", 0)}"
+        best.fontSize = 9f
+        best.color = Colors.YELLOW
+        best.align = TextLabel.Align.CENTER
+        best.position.set(240f, 112f)
+        addChild(best)
+
         // ---- buttons
         val play = UIButton("Play")
-        play.text = "PLAY"
+        play.text = Locale.tr("play")
         play.width = 150f
-        play.height = 30f
-        play.position.set(240f, 148f)
+        play.height = 28f
+        play.position.set(240f, 146f)
         play.onClick.connect { startGame() }
         addChild(play)
 
+        val editor = UIButton("Editor")
+        editor.text = Locale.tr("editor")
+        editor.width = 150f
+        editor.height = 24f
+        editor.fontSize = 9f
+        editor.position.set(240f, 182f)
+        editor.onClick.connect {
+            (game as PlatformerGame).sfx.play("coin")
+            game.sceneManager.switch(EditorScene())
+        }
+        addChild(editor)
+
         val quit = UIButton("Quit")
-        quit.text = "QUIT"
+        quit.text = Locale.tr("quit")
         quit.width = 150f
-        quit.height = 30f
-        quit.position.set(240f, 188f)
+        quit.height = 24f
+        quit.fontSize = 9f
+        quit.position.set(240f, 216f)
         quit.onClick.connect { game.quit() }
         addChild(quit)
+
+        // ---- language toggle (English / Amharic)
+        val lang = UIButton("Lang")
+        lang.text = Locale.tr("lang")
+        lang.width = 54f
+        lang.height = 16f
+        lang.fontSize = 8f
+        lang.position.set(446f, 16f)
+        lang.onClick.connect {
+            val g = game as PlatformerGame
+            Locale.language = if (Locale.language == "en") "am" else "en"
+            g.saves.putString("lang", Locale.language)
+            g.sfx.play("pause")
+            game.sceneManager.switch(MenuScene()) // rebuild texts
+        }
+        addChild(lang)
+
+        addChild(DevConsole(game.console))
     }
 
     override fun process(delta: Float) {

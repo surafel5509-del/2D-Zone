@@ -11,7 +11,10 @@ import com.twodzone.engine.math.Rect2
 import com.twodzone.engine.math.Vector2
 import com.twodzone.engine.ui.UIButton
 import com.twodzone.sample.LevelData
+import com.twodzone.sample.LevelStore
+import com.twodzone.sample.LevelTiles
 import com.twodzone.sample.PlatformerGame
+import com.twodzone.sample.entities.Chaser
 import com.twodzone.sample.entities.Checkpoint
 import com.twodzone.sample.entities.Coin
 import com.twodzone.sample.entities.Enemy
@@ -38,7 +41,15 @@ class LevelScene : Scene("Level") {
     val crates = ArrayList<PhysicsCrate>()
     val fx = GameFX()
 
+    /** A* pathfinder over the terrain (used by Chaser enemies). */
+    var pathFinder: com.twodzone.engine.ai.PathFinder? = null
+        private set
+
     private val debugOverlay = com.twodzone.engine.debug.DebugOverlay()
+    private val perfGraph = com.twodzone.engine.tools.PerfGraph()
+    private val inputViewer = com.twodzone.engine.tools.InputViewer()
+    private lateinit var consoleView: com.twodzone.engine.tools.DevConsole
+    private lateinit var consoleButton: UIButton
 
     private lateinit var hud: Hud
     private val checkpoint = Vector2()
@@ -84,9 +95,16 @@ class LevelScene : Scene("Level") {
         pauseButton.onClick.connect { openPause() }
         addChild(pauseButton)
 
-        // Debug toggle (collision shapes + engine stats).
+        // Debug toggle (collision shapes + profiler + input viewer).
         debugOverlay.visible = false
         addChild(debugOverlay)
+        perfGraph.visible = false
+        perfGraph.placeAt(352f, 196f)
+        addChild(perfGraph)
+        inputViewer.visible = false
+        inputViewer.placeAt(352f, 112f)
+        addChild(inputViewer)
+
         val debugButton = UIButton("DebugButton")
         debugButton.text = "D"
         debugButton.width = 26f
@@ -95,6 +113,20 @@ class LevelScene : Scene("Level") {
         debugButton.position.set(458f, 62f)
         debugButton.onClick.connect { toggleDebug() }
         addChild(debugButton)
+
+        consoleButton = UIButton("ConsoleButton")
+        consoleButton.text = "C"
+        consoleButton.width = 26f
+        consoleButton.height = 16f
+        consoleButton.fontSize = 8f
+        consoleButton.position.set(458f, 80f)
+        consoleButton.visible = false
+        consoleButton.onClick.connect { consoleView.toggle() }
+        addChild(consoleButton)
+
+        // Developer console (grave key ` or the C button).
+        consoleView = com.twodzone.engine.tools.DevConsole(game.console)
+        addChild(consoleView)
 
         (game as PlatformerGame).sfx.startMusic()
     }
@@ -137,30 +169,23 @@ class LevelScene : Scene("Level") {
 
     private fun buildLevel() {
         val gfx = (game as PlatformerGame).gfx
-        val rows = LevelData.build()
+        // An edited level (from the in-game editor) takes priority.
+        val rows = LevelStore.load(game.view.context) ?: LevelData.build()
 
         // ---- terrain
         val map = TileMap("Terrain")
-        val ts = TileSet()
-        val grassId = ts.add(gfx.grass, solid = true)
-        val dirtId = ts.add(gfx.dirt, solid = true)
-        val stoneId = ts.add(gfx.stone, solid = true)
-        val plankId = ts.add(gfx.plank, solid = true, oneWay = true)
-        val spikeId = ts.add(gfx.spike, solid = true, hazard = true)
-        map.tileSet = ts
+        val tiles = LevelTiles.build(gfx)
+        map.tileSet = tiles.tileSet
         map.cellSize = 16f
-        map.loadFromStrings(
-            rows,
-            mapOf(
-                '#' to grassId,
-                '=' to dirtId,
-                'X' to stoneId,
-                '-' to plankId,
-                '^' to spikeId
-            )
-        )
+        map.loadFromStrings(rows, tiles.legend)
         addChild(map)
         tileMap = map
+
+        // ---- A* pathfinder over the terrain (skips one-way planks).
+        pathFinder = com.twodzone.engine.ai.PathFinder(map.columns, map.rows) { col, row ->
+            val tile = map.getTileKind(col, row)
+            tile != null && tile.solid && !tile.oneWay
+        }
 
         // ---- entities
         var spawnX = 64f
@@ -179,6 +204,11 @@ class LevelScene : Scene("Level") {
                         val enemy = Enemy(this, cx, cy)
                         enemies.add(enemy)
                         addChild(enemy)
+                    }
+                    'H' -> {
+                        val chaser = Chaser(this, cx, cy)
+                        enemies.add(chaser)
+                        addChild(chaser)
                     }
                     'C' -> addChild(Coin(this, cx, cy))
                     'K' -> addChild(Checkpoint(this, cx, cy))
@@ -239,10 +269,13 @@ class LevelScene : Scene("Level") {
         game.sceneManager.push(PauseMenu())
     }
 
-    private fun toggleDebug() {
+    fun toggleDebug() {
         val enabled = !game.config.debugPhysics
         game.config.debugPhysics = enabled
         debugOverlay.visible = enabled
+        perfGraph.visible = enabled
+        inputViewer.visible = enabled
+        consoleButton.visible = enabled
         playSound("pause")
     }
 
@@ -283,7 +316,7 @@ class LevelScene : Scene("Level") {
     fun respawnPlayer() {
         player.respawnAt(checkpoint.x, checkpoint.y)
         camera?.snapTo(checkpoint.x, checkpoint.y)
-        hud.health = player.maxHealth
+        hud.health = player.health.max
     }
 
     fun win() {
