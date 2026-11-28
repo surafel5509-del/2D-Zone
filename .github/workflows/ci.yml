@@ -42,10 +42,31 @@ jobs:
           gradle-version: "8.2"
 
       - name: Run engine unit tests
-        run: gradle :engine:testDebugUnitTest
+        run: |
+          set -o pipefail
+          gradle :engine:testDebugUnitTest --stacktrace 2>&1 | tee build-tests.log
 
       - name: Build debug APK
-        run: gradle :sample:assembleDebug
+        run: |
+          set -o pipefail
+          gradle :sample:assembleDebug --stacktrace 2>&1 | tee build-apk.log
+
+      # Surfaces the log tail as workflow annotations (readable in the UI/API).
+      - name: Surface failure details
+        if: failure()
+        run: |
+          cat build-tests.log build-apk.log 2>/dev/null | grep -E "^(e: |> Task|FAILURE:|What went wrong|\* What|\* Try|Execution failed|\s+Caused by)" | tail -n 8 | while IFS= read -r line; do
+            echo "::error::${line:0:300}"
+          done
+          tail -n 25 build-tests.log build-apk.log 2>/dev/null | sed 's/^/::error::/' || true
+
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-logs
+          path: build-*.log
+          if-no-files-found: ignore
 
       - name: Upload test reports
         if: failure()
@@ -53,6 +74,7 @@ jobs:
         with:
           name: test-reports
           path: engine/build/reports/tests/
+          if-no-files-found: ignore
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v7

@@ -58,13 +58,13 @@ class StateMachine {
         val next = states[name] ?: return
         val current = currentState
         if (current?.name == name) return
-        current?.onExit()
+        current?.onExit?.invoke()
         currentState = next
         next.onEnter()
     }
 
     fun update(delta: Float) {
-        currentState?.onUpdate(delta)
+        currentState?.onUpdate?.invoke(delta)
         for (t in transitions) {
             if (t.from == stateName && t.condition()) {
                 forceState(t.to)
