@@ -1,7 +1,10 @@
 package com.twodzone.engine.graphics
 
+import com.twodzone.engine.core.SerializableNode
 import com.twodzone.engine.math.Rect2
 import com.twodzone.engine.scene.Node2D
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** One tile kind: a region of a texture plus collision flags. */
 class Tile(
@@ -9,7 +12,8 @@ class Tile(
     val region: TextureRegion?,
     val solid: Boolean,
     val oneWay: Boolean = false,
-    val hazard: Boolean = false
+    val hazard: Boolean = false,
+    val key: String = ""
 )
 
 /** A registry of [Tile]s. Id 0 is always the empty tile. */
@@ -26,10 +30,11 @@ class TileSet {
         region: TextureRegion?,
         solid: Boolean,
         oneWay: Boolean = false,
-        hazard: Boolean = false
+        hazard: Boolean = false,
+        key: String = ""
     ): Int {
         val id = tiles.size
-        tiles.add(Tile(id, region, solid, oneWay, hazard))
+        tiles.add(Tile(id, region, solid, oneWay, hazard, key))
         return id
     }
 
@@ -40,7 +45,7 @@ class TileSet {
  * A chunked grid of tiles. The node's position is the top-left corner of the
  * grid. Tile id 0 is empty. Collision rects can be queried for physics.
  */
-open class TileMap(name: String = "TileMap") : Node2D(name) {
+open class TileMap(name: String = "TileMap") : Node2D(name), SerializableNode {
 
     var tileSet: TileSet = TileSet()
 
@@ -86,6 +91,60 @@ open class TileMap(name: String = "TileMap") : Node2D(name) {
             val line = rows[r]
             for (c in line.indices) {
                 grid[r][c] = legend[line[c]] ?: 0
+            }
+        }
+    }
+
+    // -------------------------------------------------------- serialization
+
+    override fun saveState(obj: JSONObject) {
+        obj.put("cellSize", cellSize.toDouble())
+        obj.put("cols", columns)
+        obj.put("rows", rows)
+        val gridArr = JSONArray()
+        for (r in 0 until rows) gridArr.put(grid[r].joinToString(","))
+        obj.put("grid", gridArr)
+        val tilesArr = JSONArray()
+        for (id in 0 until tileSet.size) {
+            val t = tileSet.get(id) ?: continue
+            val to = JSONObject()
+            to.put("key", t.key)
+            to.put("solid", t.solid)
+            to.put("oneWay", t.oneWay)
+            to.put("hazard", t.hazard)
+            tilesArr.put(to)
+        }
+        obj.put("tiles", tilesArr)
+    }
+
+    override fun loadState(obj: JSONObject) {
+        cellSize = obj.optDouble("cellSize", 16.0).toFloat()
+        val tilesArr = obj.optJSONArray("tiles")
+        val ts = TileSet()
+        if (tilesArr != null) {
+            for (i in 1 until tilesArr.length()) {
+                val to = tilesArr.optJSONObject(i) ?: continue
+                val key = to.optString("key", "")
+                ts.add(
+                    AssetRegistry.regionFor(key),
+                    to.optBoolean("solid", false),
+                    to.optBoolean("oneWay", false),
+                    to.optBoolean("hazard", false),
+                    key
+                )
+            }
+        }
+        tileSet = ts
+        val cols = obj.optInt("cols", 0)
+        val rows = obj.optInt("rows", 0)
+        build(cols, rows)
+        val gridArr = obj.optJSONArray("grid")
+        if (gridArr != null) {
+            for (r in 0 until rows.coerceAtMost(gridArr.length())) {
+                val parts = gridArr.optString(r, "").split(',')
+                for (c in 0 until cols.coerceAtMost(parts.size)) {
+                    grid[r][c] = parts[c].toIntOrNull() ?: 0
+                }
             }
         }
     }

@@ -7,9 +7,12 @@ import com.twodzone.engine.scene.Node2D
  * Draws a [TextureRegion]. If [size] is (0, 0) the region's native size is used.
  * The sprite is rotated around its origin ([originX]/[originY] fraction of its size).
  */
-open class Sprite2D(name: String = "Sprite2D") : Node2D(name) {
+open class Sprite2D(name: String = "Sprite2D") : Node2D(name), com.twodzone.engine.core.SerializableNode {
 
     var region: TextureRegion? = null
+
+    /** Registry key for scene serialization (see [AssetRegistry]). */
+    var assetKey: String = ""
 
     /** Draw size in world units; (0, 0) = native region size. */
     val size = Vector2()
@@ -33,6 +36,30 @@ open class Sprite2D(name: String = "Sprite2D") : Node2D(name) {
     fun setSize(w: Float, h: Float): Sprite2D {
         size.set(w, h)
         return this
+    }
+
+    override fun saveState(obj: org.json.JSONObject) {
+        obj.put("assetKey", assetKey)
+        obj.put("flipX", flipX)
+        obj.put("flipY", flipY)
+        obj.put("w", size.x.toDouble())
+        obj.put("h", size.y.toDouble())
+        obj.put("originX", originX.toDouble())
+        obj.put("originY", originY.toDouble())
+        obj.put("tint", tint)
+    }
+
+    override fun loadState(obj: org.json.JSONObject) {
+        assetKey = obj.optString("assetKey", "")
+        if (assetKey.isNotEmpty()) region = AssetRegistry.regionFor(assetKey)
+        flipX = obj.optBoolean("flipX", false)
+        flipY = obj.optBoolean("flipY", false)
+        if (obj.has("w") || obj.has("h")) {
+            size.set(obj.optDouble("w", 0.0).toFloat(), obj.optDouble("h", 0.0).toFloat())
+        }
+        originX = obj.optDouble("originX", 0.5).toFloat()
+        originY = obj.optDouble("originY", 0.5).toFloat()
+        tint = obj.optInt("tint", com.twodzone.engine.graphics.Colors.WHITE)
     }
 
     /** World-space bounds (unrotated) — useful for overlap checks. */

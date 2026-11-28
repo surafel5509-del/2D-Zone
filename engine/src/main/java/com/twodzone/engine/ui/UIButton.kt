@@ -10,7 +10,7 @@ import com.twodzone.engine.scene.Signal0
  * A screen-space push button for HUDs and menus. (x, y) is the button center.
  * Fires [onClick] when released.
  */
-open class UIButton(name: String = "Button") : Node2D(name), TouchListener {
+open class UIButton(name: String = "Button") : Node2D(name), TouchListener, com.twodzone.engine.core.SerializableNode {
 
     var text: String = ""
     var width: Float = 120f
@@ -32,6 +32,22 @@ open class UIButton(name: String = "Button") : Node2D(name), TouchListener {
     init {
         screenSpace = true
         zIndex = 100
+    }
+
+    override fun saveState(obj: org.json.JSONObject) {
+        obj.put("text", text)
+        obj.put("width", width.toDouble())
+        obj.put("height", height.toDouble())
+        obj.put("fontSize", fontSize.toDouble())
+        obj.put("textColor", textColor)
+    }
+
+    override fun loadState(obj: org.json.JSONObject) {
+        text = obj.optString("text", "")
+        width = obj.optDouble("width", 120.0).toFloat()
+        height = obj.optDouble("height", 28.0).toFloat()
+        fontSize = obj.optDouble("fontSize", 10.0).toFloat()
+        textColor = obj.optInt("textColor", Colors.WHITE)
     }
 
     override fun onReady() {

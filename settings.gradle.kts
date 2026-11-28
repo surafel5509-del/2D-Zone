@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "2D-Zone"
-include(":engine", ":sample")
+include(":engine", ":sample", ":editor")

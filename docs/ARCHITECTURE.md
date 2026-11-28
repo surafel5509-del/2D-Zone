@@ -158,7 +158,32 @@ follows waypoints with `arrive` steering.
 ## Serialization
 
 `SceneIO` round-trips node trees to `org.json` documents: type name (via a registered factory),
-transform, visibility and children; nodes implementing `SerializableNode` persist custom fields.
+transform, visibility and children; nodes implementing `SerializableNode` persist custom fields
+(tilemap grids + tilesets, sprite asset keys, labels, UI widgets, script code, body shapes).
+Visual assets resolve at load time through `AssetRegistry` by string key, so scenes stay pure text.
+
+## Scripting (`com.twodzone.engine.script`)
+
+- **`ZScript`** — tokenizer + recursive-descent parser for the ZScript language
+  (events `ready/update/hit/timer`, statements `var/set/add, speed, vel, jump, gravity,
+  pos, flip, face, anim, sound, print, wait, free`, conditions `wall/floor/ceiling/edge/
+  keys/player_near/...` and comparisons).
+- **`ScriptVM`** — the interpreter: the `ScriptHost` entity contract, `ScriptRuntime`
+  with per-event handlers, variables and `wait` sleep/resume.
+- **`ScriptNode`** — a serializable `KinematicBody2D` that executes a script; its
+  `Hurtbox` child forwards `hit` events.
+
+## The Editor (`com.twodzone.editor`, `:editor` APK)
+
+A Godot-style 2D editor at virtual 1280×720 built with the engine UI toolkit:
+`EditorApp` (boot + demo-project generation), `EditorSession` (detached tree,
+selection, tools, JSON-snapshot undo/redo, `filesDir/z2project/scenes` persistence),
+`EditorTypes` (creatable type registry + inspector property model), dock panels
+(`Toolbar`, `SceneTreePanel` on `UITree`, `InspectorPanel` with drag-scrub numerics,
+`FileSystemPanel` on `UIList`, `BottomPanel` with Output/Script tabs), and
+`EditorViewport` (world grid, z-sorted tree rendering, placeholders and selection
+gizmos, drag-move with snapping, tile paint/erase, one- and two-finger panning).
+`PlayScene` runs the saved JSON live; `Dialogs` provides modal pickers and input.
 
 ## Threading Model
 

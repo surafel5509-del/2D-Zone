@@ -11,7 +11,7 @@ import com.twodzone.engine.core.Scene
  *  - [process]  every frame while [active]
  *  - [onRemoved] when the node leaves the tree
  */
-open class Node(val name: String = "Node") {
+open class Node(var name: String = "Node") {
 
     var parent: Node? = null
         internal set

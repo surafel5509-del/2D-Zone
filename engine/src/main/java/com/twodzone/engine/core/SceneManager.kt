@@ -49,6 +49,9 @@ class SceneManager(private val game: Game) {
         }
     }
 
+    /** The topmost running scene (null when the stack is empty). */
+    fun activeScene(): Scene? = stack.lastOrNull()
+
     internal fun update(delta: Float) {
         var i = stack.size - 1
         while (i >= 0) {

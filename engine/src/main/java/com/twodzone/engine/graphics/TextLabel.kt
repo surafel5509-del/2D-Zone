@@ -4,7 +4,7 @@ import android.graphics.Paint
 import com.twodzone.engine.scene.Node2D
 
 /** Simple text node (monospace bitmap font via Android text rendering). */
-open class TextLabel(name: String = "Label") : Node2D(name) {
+open class TextLabel(name: String = "Label") : Node2D(name), com.twodzone.engine.core.SerializableNode {
 
     enum class Align { LEFT, CENTER, RIGHT }
 
@@ -24,6 +24,25 @@ open class TextLabel(name: String = "Label") : Node2D(name) {
     fun setText(value: String): TextLabel {
         text = value
         return this
+    }
+
+    override fun saveState(obj: org.json.JSONObject) {
+        obj.put("text", text)
+        obj.put("fontSize", fontSize.toDouble())
+        obj.put("color", color)
+        obj.put("align", align.ordinal)
+        obj.put("shadow", shadow.toDouble())
+        obj.put("shadowColor", shadowColor)
+    }
+
+    override fun loadState(obj: org.json.JSONObject) {
+        text = obj.optString("text", "")
+        fontSize = obj.optDouble("fontSize", 8.0).toFloat()
+        color = obj.optInt("color", Colors.WHITE)
+        val a = obj.optInt("align", 0)
+        align = Align.entries.getOrElse(a) { Align.LEFT }
+        shadow = obj.optDouble("shadow", 0.0).toFloat()
+        shadowColor = obj.optInt("shadowColor", Colors.BLACK)
     }
 
     override fun draw(r: Renderer) {
