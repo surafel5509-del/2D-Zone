@@ -7,67 +7,66 @@ import com.twodzone.engine.graphics.Colors
 import com.twodzone.engine.graphics.Renderer
 
 /**
- * The top toolbar: file operations, tools, grid/snap toggles, zoom,
- * undo/redo and play controls.
+ * The top bar: project/scene title, main menu, transform tools
+ * (move / rotate / scale / pan), tile tools, grid/snap, play / pause / stop
+ * and undo / redo — laid out like a professional mobile engine editor.
  */
 class Toolbar(val session: EditorSession) : PanelNode("Toolbar") {
 
-    var onNew: () -> Unit = {}
-    var onOpen: () -> Unit = {}
-    var onSave: () -> Unit = {}
-    var onSaveAs: () -> Unit = {}
+    var onMenu: () -> Unit = {}
     var onZoom: (Float) -> Unit = {}
     var onPlay: () -> Unit = {}
+    var onPause: () -> Unit = {}
     var onStop: () -> Unit = {}
     var playing: () -> Boolean = { false }
+    var paused: () -> Boolean = { false }
 
     init {
         position.set(0f, 0f)
 
-        button("NEW", 8f, 8f, 54f) { onNew() }
-        button("OPEN", 66f, 8f, 54f) { onOpen() }
-        button("SAVE", 124f, 8f, 54f) { onSave() }
-        button("SAVE AS", 182f, 8f, 66f) { onSaveAs() }
+        button("≡ MENU", 286f, 10f, 68f, 26f) { onMenu() }
 
-        button("SELECT", 262f, 8f, 60f, toggled = { session.tool == Tool.SELECT }) {
-            session.tool = Tool.SELECT
+        button("MOVE", 362f, 10f, 58f, 26f, toggled = { session.tool == Tool.MOVE }) {
+            session.tool = Tool.MOVE
         }
-        button("TILE", 326f, 8f, 52f, toggled = { session.tool == Tool.TILE }) {
-            session.tool = Tool.TILE
+        button("ROTATE", 424f, 10f, 66f, 26f, toggled = { session.tool == Tool.ROTATE }) {
+            session.tool = Tool.ROTATE
         }
-        button("ERASE", 382f, 8f, 54f, toggled = { session.tool == Tool.ERASE }) {
-            session.tool = Tool.ERASE
+        button("SCALE", 494f, 10f, 62f, 26f, toggled = { session.tool == Tool.SCALE }) {
+            session.tool = Tool.SCALE
         }
-        button("PAN", 440f, 8f, 48f, toggled = { session.tool == Tool.PAN }) {
+        button("PAN", 560f, 10f, 50f, 26f, toggled = { session.tool == Tool.PAN }) {
             session.tool = Tool.PAN
         }
 
-        button("GRID", 502f, 8f, 50f, toggled = { session.gridVisible }) {
+        button("TILE", 618f, 10f, 50f, 26f, toggled = { session.tool == Tool.TILE }) {
+            session.tool = Tool.TILE
+        }
+        button("ERASE", 672f, 10f, 58f, 26f, toggled = { session.tool == Tool.ERASE }) {
+            session.tool = Tool.ERASE
+        }
+        button("GRID", 738f, 10f, 52f, 26f, toggled = { session.gridVisible }) {
             session.gridVisible = !session.gridVisible
         }
-        button("SNAP", 556f, 8f, 50f, toggled = { session.snap }) {
+        button("SNAP", 794f, 10f, 52f, 26f, toggled = { session.snap }) {
             session.snap = !session.snap
         }
 
-        button("-", 620f, 8f, 26f) { onZoom(1f / 1.25f) }
-        button("+", 650f, 8f, 26f) { onZoom(1.25f) }
+        button("▶", 858f, 10f, 40f, 26f, toggled = { playing() }) { onPlay() }
+        button("❚❚", 902f, 10f, 40f, 26f, toggled = { paused() }) { onPause() }
+        button("■", 946f, 10f, 40f, 26f) { onStop() }
 
-        button("UNDO", 690f, 8f, 54f) { session.undo() }
-        button("REDO", 748f, 8f, 54f) { session.redo() }
-
-        button("PLAY", 820f, 8f, 58f, toggled = { playing() }) { onPlay() }
-        button("STOP", 882f, 8f, 58f) { onStop() }
+        button("↶", 998f, 10f, 40f, 26f) { session.undo() }
+        button("↷", 1042f, 10f, 40f, 26f) { session.redo() }
     }
 
     override fun draw(r: Renderer) {
-        r.drawSolidRect(0f, 0f, 1280f, 40f, Colors.rgb(38, 40, 52), alpha)
-        r.drawLine(0f, 40f, 1280f, 40f, Colors.withAlpha(Colors.WHITE, 0.15f), 1f, alpha)
+        r.drawSolidRect(0f, 0f, 1280f, 46f, Colors.rgb(38, 40, 52), alpha)
+        r.drawLine(0f, 46f, 1280f, 46f, Colors.withAlpha(Colors.WHITE, 0.15f), 1f, alpha)
         drawButtons(r)
 
-        val title = buildString {
-            append(session.currentFile)
-            if (session.dirty) append(" *")
-        }
-        r.drawText(title, 1270f, 25f, 11f, Colors.rgb(210, 214, 226), Paint.Align.RIGHT, alpha)
+        val sceneName = session.currentFile.removeSuffix(".json")
+        val title = "z2project / $sceneName" + if (session.dirty) " *" else ""
+        r.drawText(title, 16f, 29f, 13f, Colors.rgb(225, 228, 238), Paint.Align.LEFT, alpha)
     }
 }

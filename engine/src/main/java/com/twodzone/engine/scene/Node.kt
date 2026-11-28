@@ -13,6 +13,9 @@ import com.twodzone.engine.core.Scene
  */
 open class Node(var name: String = "Node") {
 
+    /** Free-form editor tag (persisted by SceneIO). */
+    var tag: String = "Untagged"
+
     var parent: Node? = null
         internal set
 

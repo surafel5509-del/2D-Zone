@@ -1,8 +1,6 @@
 package com.twodzone.editor.viewport
 
-import android.graphics.Paint
 import com.twodzone.editor.EditorSession
-import com.twodzone.editor.EditorTypes
 import com.twodzone.editor.Tool
 import com.twodzone.engine.graphics.AnimatedSprite2D
 import com.twodzone.engine.graphics.Camera2D
@@ -20,12 +18,13 @@ import com.twodzone.engine.scene.Node2D
 import com.twodzone.engine.script.ScriptNode
 import com.twodzone.engine.ui.UIButton
 import com.twodzone.engine.ui.UIPanel
-import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.sqrt
 
 /**
  * The 2D scene viewport: renders the edited (detached) tree through the editor
- * camera, draws the grid and gizmos, and implements SELECT (drag), TILE/ERASE
- * (paint) and PAN (single- or two-finger).
+ * camera, draws the grid, world axes, camera bounds and transform gizmos
+ * (move arrows / rotate ring / scale handles), and implements the tools.
  *
  * World→screen mapping mirrors Camera2D: the editor camera is positioned so
  * that [cam].position sits at the viewport centre, i.e.
@@ -36,21 +35,31 @@ class EditorViewport(
     val cam: Camera2D
 ) : Node2D("EditorViewport"), TouchListener {
 
-    val vpX = 250f
-    val vpY = 40f
-    val vpW = 740f
-    val vpH = 500f
+    val vpX = 270f
+    val vpY = 46f
+    val vpW = 700f
+    val vpH = 474f
 
     private val vcx get() = vpX + vpW * 0.5f
     private val vcy get() = vpY + vpH * 0.5f
 
+    private enum class Drag { NONE, MOVE_FREE, MOVE_X, MOVE_Y, ROTATE, SCALE }
+
     private val activePointers = HashSet<Int>()
     private var panLastX = 0f
     private var panLastY = 0f
+
+    private var dragMode = Drag.NONE
     private var dragNode: Node2D? = null
     private var dragOffX = 0f
     private var dragOffY = 0f
     private var painted = false
+
+    private var rotateStart = 0f
+    private var rotateBase = 0f
+    private var scaleStartDist = 0f
+    private var scaleBaseX = 1f
+    private var scaleBaseY = 1f
 
     private val tmpA = Vector2()
     private val tmpB = Vector2()
@@ -90,8 +99,7 @@ class EditorViewport(
         activePointers.add(pointerId)
 
         if (activePointers.size >= 2) {
-            // second finger: cancel gesture, switch to pan
-            dragNode = null
+            dragMode = Drag.NONE
             panLastX = x
             panLastY = y
             return true
@@ -113,18 +121,9 @@ class EditorViewport(
                 painted = false
                 paintAt(wx, wy, erase = true)
             }
-            Tool.SELECT -> {
-                val hit = hitTest(wx, wy)
-                if (hit != null) {
-                    session.select(hit)
-                    session.pushUndo()
-                    dragNode = hit
-                    dragOffX = wx - hit.position.x
-                    dragOffY = wy - hit.position.y
-                } else {
-                    session.select(null)
-                }
-            }
+            Tool.MOVE -> beginMove(wx, wy, x, y)
+            Tool.ROTATE -> beginRotate(wx, wy)
+            Tool.SCALE -> beginScale(wx, wy)
         }
         return true
     }
@@ -143,16 +142,41 @@ class EditorViewport(
         when (session.tool) {
             Tool.TILE -> paintAt(wx, wy, erase = false)
             Tool.ERASE -> paintAt(wx, wy, erase = true)
-            Tool.SELECT -> {
+            Tool.MOVE -> {
                 val node = dragNode ?: return
-                var nx = wx - dragOffX
-                var ny = wy - dragOffY
-                if (session.snap) {
-                    nx = (nx / 8f).toInt() * 8f
-                    ny = (ny / 8f).toInt() * 8f
+                when (dragMode) {
+                    Drag.MOVE_X -> node.position.x = snapIt(wx - dragOffX)
+                    Drag.MOVE_Y -> node.position.y = snapIt(wy - dragOffY)
+                    Drag.MOVE_FREE -> {
+                        node.position.x = snapIt(wx - dragOffX)
+                        node.position.y = snapIt(wy - dragOffY)
+                    }
+                    else -> Unit
                 }
-                node.position.set(nx, ny)
-                session.dirty = true
+                if (dragMode != Drag.NONE) session.dirty = true
+            }
+            Tool.ROTATE -> {
+                val node = dragNode ?: return
+                if (dragMode == Drag.ROTATE) {
+                    val angle = atan2(
+                        (wy - node.position.y).toDouble(),
+                        (wx - node.position.x).toDouble()
+                    )
+                    node.rotation = rotateBase + (angle - rotateStart).toFloat()
+                    session.dirty = true
+                }
+            }
+            Tool.SCALE -> {
+                val node = dragNode ?: return
+                if (dragMode == Drag.SCALE) {
+                    val dx = wx - node.position.x
+                    val dy = wy - node.position.y
+                    val dist = sqrt(dx * dx + dy * dy)
+                    val factor = (dist / scaleStartDist).coerceIn(0.05f, 40f)
+                    node.scale.x = scaleBaseX * factor
+                    node.scale.y = scaleBaseY * factor
+                    session.dirty = true
+                }
             }
             else -> Unit
         }
@@ -161,9 +185,13 @@ class EditorViewport(
     override fun onTouchUp(pointerId: Int) {
         activePointers.remove(pointerId)
         if (activePointers.isEmpty()) {
+            dragMode = Drag.NONE
             dragNode = null
         }
     }
+
+    private fun snapIt(v: Float): Float =
+        if (session.snap) (v / 8f).toInt() * 8f else v
 
     private fun pan(x: Float, y: Float) {
         val dx = (x - panLastX) / cam.zoom
@@ -171,6 +199,110 @@ class EditorViewport(
         cam.position.set(cam.position.x - dx, cam.position.y - dy)
         panLastX = x
         panLastY = y
+    }
+
+    // ---------------------------------------------------------- tool gestures
+
+    private fun beginMove(wx: Float, wy: Float, sx: Float, sy: Float) {
+        val node = session.selected as? Node2D
+        dragMode = Drag.NONE
+
+        // gizmo arrows take priority over hit-testing
+        if (node != null) {
+            val px = worldToScreenX(node.position.x)
+            val py = worldToScreenY(node.position.y)
+            val arrowLen = 64f
+            if (sx >= px && sx <= px + arrowLen && sy >= py - 10f && sy <= py + 10f) {
+                dragMode = Drag.MOVE_X
+                dragNode = node
+                dragOffX = wx - node.position.x
+                dragOffY = wy - node.position.y
+                session.pushUndo()
+                return
+            }
+            if (sy <= py && sy >= py - arrowLen && sx >= px - 10f && sx <= px + 10f) {
+                dragMode = Drag.MOVE_Y
+                dragNode = node
+                dragOffX = wx - node.position.x
+                dragOffY = wy - node.position.y
+                session.pushUndo()
+                return
+            }
+        }
+
+        val hit = hitTest(wx, wy)
+        if (hit != null) {
+            session.select(hit)
+            session.pushUndo()
+            dragMode = Drag.MOVE_FREE
+            dragNode = hit
+            dragOffX = wx - hit.position.x
+            dragOffY = wy - hit.position.y
+        } else {
+            session.select(null)
+        }
+    }
+
+    private fun beginRotate(wx: Float, wy: Float) {
+        val node = session.selected as? Node2D
+        dragMode = Drag.NONE
+        if (node == null) return
+        val distScreen = sqrt(
+            (worldToScreenX(wx) - worldToScreenX(node.position.x)).let { it * it } +
+                (worldToScreenY(wy) - worldToScreenY(node.position.y)).let { it * it }
+        )
+        // ring at 60px radius, or handle at the ring edge
+        if (distScreen > 44f && distScreen < 80f) {
+            session.pushUndo()
+            dragMode = Drag.ROTATE
+            dragNode = node
+            rotateStart = atan2(
+                (wy - node.position.y).toDouble(),
+                (wx - node.position.x).toDouble()
+            ).toFloat()
+            rotateBase = node.rotation
+        } else {
+            val hit = hitTest(wx, wy)
+            if (hit != null) session.select(hit)
+        }
+    }
+
+    private fun beginScale(wx: Float, wy: Float) {
+        val node = session.selected as? Node2D
+        dragMode = Drag.NONE
+        if (node == null) {
+            val hit = hitTest(wx, wy)
+            if (hit != null) session.select(hit)
+            return
+        }
+        boundsOf(node, tmpA, tmpB)
+        val sx = worldToScreenX(wx)
+        val sy = worldToScreenY(wy)
+        val corners = arrayOf(
+            floatArrayOf(worldToScreenX(tmpA.x), worldToScreenY(tmpA.y)),
+            floatArrayOf(worldToScreenX(tmpB.x), worldToScreenY(tmpA.y)),
+            floatArrayOf(worldToScreenX(tmpA.x), worldToScreenY(tmpB.y)),
+            floatArrayOf(worldToScreenX(tmpB.x), worldToScreenY(tmpB.y))
+        )
+        for (corner in corners) {
+            val dx = sx - corner[0]
+            val dy = sy - corner[1]
+            if (dx * dx + dy * dy < 16f * 16f) {
+                session.pushUndo()
+                dragMode = Drag.SCALE
+                dragNode = node
+                val sdx = wx - node.position.x
+                val sdy = wy - node.position.y
+                scaleStartDist = sqrt(sdx * sdx + sdy * sdy).coerceAtLeast(0.001f)
+                scaleBaseX = node.scale.x
+                scaleBaseY = node.scale.y
+                return
+            }
+        }
+        val hit = hitTest(wx, wy)
+        if (hit != null) {
+            session.select(hit)
+        }
     }
 
     // -------------------------------------------------------------- tile paint
@@ -212,7 +344,6 @@ class EditorViewport(
     private fun hitTest(wx: Float, wy: Float): Node2D? {
         val results = ArrayList<Node2D>()
         collectVisible(session.sceneRoot, results)
-        // topmost = last drawn = end of list
         for (i in results.size - 1 downTo 0) {
             val node = results[i]
             if (boundsOf(node, tmpA, tmpB)) {
@@ -222,7 +353,6 @@ class EditorViewport(
         return null
     }
 
-    /** World-space bounds of a node; false if unknown. */
     private fun boundsOf(node: Node2D, min: Vector2, max: Vector2): Boolean {
         val g = node.globalPosition()
         return when (node) {
@@ -259,9 +389,8 @@ class EditorViewport(
                 true
             }
             is Area2D -> {
-                val s = node.shape
-                min.set(g.x - s.halfExtentsX, g.y - s.halfExtentsY)
-                max.set(g.x + s.halfExtentsX, g.y + s.halfExtentsY)
+                min.set(g.x - node.shape.halfExtentsX, g.y - node.shape.halfExtentsY)
+                max.set(g.x + node.shape.halfExtentsX, g.y + node.shape.halfExtentsY)
                 true
             }
             is ScriptNode -> {
@@ -277,7 +406,6 @@ class EditorViewport(
         }
     }
 
-    /** Z-sorted draw-order walk so hit tests match what the user sees. */
     private fun collectVisible(node: Node, out: MutableList<Node2D>) {
         if (node is Node2D && node.visible && node !== session.sceneRoot) {
             out.add(node)
@@ -296,7 +424,9 @@ class EditorViewport(
 
     override fun draw(r: Renderer) {
         if (session.gridVisible) drawGrid(r)
+        drawAxes(r)
         drawTree(r, session.sceneRoot)
+        drawCameraBounds(r)
         drawSelectionGizmo(r)
     }
 
@@ -324,6 +454,39 @@ class EditorViewport(
         }
     }
 
+    /** World origin axes — red X, green Y. */
+    private fun drawAxes(r: Renderer) {
+        val x0 = screenToWorldX(vpX)
+        val x1 = screenToWorldX(vpX + vpW)
+        val y0 = screenToWorldY(vpY)
+        val y1 = screenToWorldY(vpY + vpH)
+        val stroke = 1.5f / cam.zoom
+        r.drawLine(x0, 0f, x1, 0f, Colors.withAlpha(Colors.rgb(255, 90, 90), 0.5f), stroke)
+        r.drawLine(0f, y0, 0f, y1, Colors.withAlpha(Colors.rgb(110, 230, 110), 0.5f), stroke)
+    }
+
+    /** White outline of each Camera2D's view rect. */
+    private fun drawCameraBounds(r: Renderer) {
+        val cams = ArrayList<Camera2D>()
+        collectCameras(session.sceneRoot, cams)
+        val config = game.config
+        for (camera in cams) {
+            if (!camera.visible) continue
+            val w = config.virtualWidth / camera.zoom
+            val h = config.virtualHeight / camera.zoom
+            r.drawRectOutline(
+                camera.position.x - w * 0.5f, camera.position.y - h * 0.5f,
+                w, h,
+                Colors.withAlpha(Colors.WHITE, 0.7f), 1.5f / cam.zoom
+            )
+        }
+    }
+
+    private fun collectCameras(node: Node, out: MutableList<Camera2D>) {
+        if (node is Camera2D) out.add(node)
+        for (child in node.children) collectCameras(child, out)
+    }
+
     private fun drawTree(r: Renderer, node: Node) {
         if (node !== session.sceneRoot && node is Node2D) {
             if (node.visible && !node.screenSpace) {
@@ -341,22 +504,20 @@ class EditorViewport(
         }
     }
 
-    /** Marks editor-only the outline of nodes with no rendered art. */
     private fun drawPlaceholder(r: Renderer, node: Node2D) {
         if (hasVisual(node)) return
-        val g = node.globalPosition()
         if (boundsOf(node, tmpA, tmpB)) {
             val color = when (node) {
-                is Body2D -> Colors.withAlpha(Colors.rgb(255, 120, 120), 0.8f)
                 is Area2D -> Colors.withAlpha(Colors.rgb(120, 200, 255), 0.8f)
+                is Body2D -> Colors.withAlpha(Colors.rgb(255, 120, 120), 0.8f)
                 is Camera2D -> Colors.withAlpha(Colors.rgb(255, 230, 120), 0.8f)
-                is ScriptNode -> Colors.withAlpha(Colors.rgb(190, 140, 255), 0.9f)
                 else -> Colors.withAlpha(Colors.WHITE, 0.5f)
             }
             r.drawRectOutline(tmpA.x, tmpA.y, tmpB.x - tmpA.x, tmpB.y - tmpA.y, color, 1.2f / cam.zoom)
             r.drawText(node.name, tmpA.x, tmpA.y - 3f, 8f / cam.zoom, color)
         }
         if (node is Camera2D) {
+            val g = node.globalPosition()
             r.drawLine(g.x - 10f, g.y, g.x + 10f, g.y, Colors.rgb(255, 230, 120), 1.2f / cam.zoom)
             r.drawLine(g.x, g.y - 10f, g.x, g.y + 10f, Colors.rgb(255, 230, 120), 1.2f / cam.zoom)
         }
@@ -373,24 +534,87 @@ class EditorViewport(
         else -> false
     }
 
+    // ------------------------------------------------------------- gizmos
+
     private fun drawSelectionGizmo(r: Renderer) {
         val node = session.selected as? Node2D ?: return
-        if (!boundsOf(node, tmpA, tmpB)) return
+        val stroke = 1.5f / cam.zoom
         val color = Colors.rgb(255, 180, 60)
-        val w = tmpB.x - tmpA.x
-        val h = tmpB.y - tmpA.y
-        r.drawRectOutline(tmpA.x, tmpA.y, w, h, color, 1.5f / cam.zoom)
-        // handles
-        val hs = 3f / cam.zoom
+
+        if (boundsOf(node, tmpA, tmpB)) {
+            r.drawRectOutline(tmpA.x, tmpA.y, tmpB.x - tmpA.x, tmpB.y - tmpA.y, color, stroke)
+        }
+
+        when (session.tool) {
+            Tool.MOVE -> drawMoveGizmo(r, node)
+            Tool.ROTATE -> drawRotateGizmo(r, node)
+            Tool.SCALE -> drawScaleGizmo(r, node)
+            else -> Unit
+        }
+
+        // name + position label
+        if (boundsOf(node, tmpA, tmpB)) {
+            r.drawText(node.name, tmpA.x, tmpA.y - 6f, 8f / cam.zoom, color)
+            r.drawText(
+                "(%.0f, %.0f)".format(node.position.x, node.position.y),
+                tmpA.x, tmpB.y + 12f, 8f / cam.zoom, color
+            )
+        }
+    }
+
+    /** Red X arrow + green Y arrow from the node origin. */
+    private fun drawMoveGizmo(r: Renderer, node: Node2D) {
+        val px = node.position.x
+        val py = node.position.y
+        val len = 48f / cam.zoom
+        val stroke = 2.5f / cam.zoom
+        val red = Colors.rgb(255, 80, 80)
+        val green = Colors.rgb(90, 220, 90)
+
+        r.drawLine(px, py, px + len, py, red, stroke)
+        r.drawLine(px + len, py, px + len - 9f / cam.zoom, py - 5f / cam.zoom, red, stroke)
+        r.drawLine(px + len, py, px + len - 9f / cam.zoom, py + 5f / cam.zoom, red, stroke)
+
+        r.drawLine(px, py, px, py - len, green, stroke)
+        r.drawLine(px, py - len, px - 5f / cam.zoom, py - len + 9f / cam.zoom, green, stroke)
+        r.drawLine(px, py - len, px + 5f / cam.zoom, py - len + 9f / cam.zoom, green, stroke)
+
+        r.drawSolidRect(px - 4f / cam.zoom, py - 4f / cam.zoom, 8f / cam.zoom, 8f / cam.zoom, Colors.WHITE)
+    }
+
+    private fun drawRotateGizmo(r: Renderer, node: Node2D) {
+        val radius = 60f / cam.zoom
+        val px = node.position.x
+        val py = node.position.y
+        val ring = Colors.withAlpha(Colors.rgb(120, 200, 255), 0.9f)
+        val segments = 40
+        val stroke = 1.5f / cam.zoom
+        var prevX = px + radius
+        var prevY = py
+        for (i in 1..segments) {
+            val a = i * 2.0 * Math.PI / segments
+            val x = px + radius * kotlin.math.cos(a).toFloat()
+            val y = py + radius * kotlin.math.sin(a).toFloat()
+            r.drawLine(prevX, prevY, x, y, ring, stroke)
+            prevX = x
+            prevY = y
+        }
+        // handle at the current angle
+        val angle = node.rotation
+        val hx = px + radius * kotlin.math.cos(angle.toDouble()).toFloat()
+        val hy = py + radius * kotlin.math.sin(angle.toDouble()).toFloat()
+        r.drawSolidRect(hx - 5f / cam.zoom, hy - 5f / cam.zoom, 10f / cam.zoom, 10f / cam.zoom, ring)
+        r.drawText("%.0f°".format(node.rotation * 180f / Math.PI.toFloat()), px + radius + 8f / cam.zoom, py, 9f / cam.zoom, ring)
+    }
+
+    private fun drawScaleGizmo(r: Renderer, node: Node2D) {
+        if (!boundsOf(node, tmpA, tmpB)) return
+        val s = 6f / cam.zoom
+        val white = Colors.rgb(240, 240, 240)
         for (hx in floatArrayOf(tmpA.x, tmpB.x)) {
             for (hy in floatArrayOf(tmpA.y, tmpB.y)) {
-                r.drawSolidRect(hx - hs, hy - hs, hs * 2, hs * 2, color)
+                r.drawSolidRect(hx - s, hy - s, s * 2, s * 2, white)
             }
         }
-        r.drawText(node.name, tmpA.x, tmpA.y - 6f, 8f / cam.zoom, color)
-        r.drawText(
-            "(%.0f, %.0f)".format(node.position.x, node.position.y),
-            tmpA.x, tmpB.y + 12f, 8f / cam.zoom, color
-        )
     }
 }

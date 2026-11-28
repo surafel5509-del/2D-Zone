@@ -9,7 +9,7 @@ import org.json.JSONObject
 import java.io.File
 
 /** Active editor tool. */
-enum class Tool { SELECT, TILE, ERASE, PAN }
+enum class Tool { MOVE, ROTATE, SCALE, PAN, TILE, ERASE }
 
 /**
  * The editor's document model: the scene being edited (a detached node tree),
@@ -22,7 +22,7 @@ class EditorSession(val game: Game) {
 
     var selected: Node? = null
 
-    var tool: Tool = Tool.SELECT
+    var tool: Tool = Tool.MOVE
 
     /** Brush tile id for TILE/ERASE tools. */
     var brush: Int = 1

@@ -54,6 +54,7 @@ object SceneIO {
         val obj = JSONObject()
         obj.put("type", typeNameOf(node))
         obj.put("name", node.name)
+        obj.put("tag", node.tag)
         obj.put("visible", node.visible)
         obj.put("active", node.active)
         if (node is Node2D) {
@@ -89,6 +90,8 @@ object SceneIO {
         val type = obj.optString("type", "")
         val factory = factories[type] ?: return null
         val node = factory()
+        node.name = obj.optString("name", node.name)
+        node.tag = obj.optString("tag", "Untagged")
         node.visible = obj.optBoolean("visible", true)
         node.active = obj.optBoolean("active", true)
         if (node is Node2D) {

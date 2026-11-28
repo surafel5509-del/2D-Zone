@@ -7,23 +7,27 @@ import com.twodzone.engine.graphics.Colors
 import com.twodzone.engine.graphics.Renderer
 
 /**
- * The Inspector dock: property rows for the selected node. Numeric values
- * are drag-scrubbed, booleans toggle on tap, text opens the input dialog.
+ * INSPECTOR dock: a node header block (enabled checkbox + name field,
+ * tag + order fields, parent) above collapsible property sections.
+ * Numeric values are drag-scrubbed, text fields open the input dialog.
  */
 class InspectorPanel(val session: EditorSession) : PanelNode("Inspector") {
 
-    var onEditText: (EditorTypes.Prop.Text) -> Unit = {}
+    var onEditText: (String, String, (String) -> Unit) -> Unit = { _, _, _ -> }
 
-    private var props: List<EditorTypes.Prop> = emptyList()
+    private var sections: List<EditorTypes.Section> = emptyList()
+    private val collapsed = HashSet<String>()
     private var scrollRow = 0
 
-    private var scrubProp: EditorTypes.Prop.Num? = null
+    private var scrubGet: (() -> Float)? = null
+    private var scrubSet: ((Float) -> Unit)? = null
+    private var scrubStep = 1f
     private var scrubX = 0f
-    private var scrubbing = false
     private var draggingBar = false
 
-    private val rowH = 21f
-    private val top = 66f
+    private val rowH = 22f
+    private val listTop = 186f
+    private val listBottom = 712f
 
     init {
         session.selectionChanged.connect { reload() }
@@ -31,118 +35,241 @@ class InspectorPanel(val session: EditorSession) : PanelNode("Inspector") {
     }
 
     fun reload() {
-        props = session.selected?.let { EditorTypes.propsFor(it) } ?: emptyList()
+        sections = session.selected?.let { EditorTypes.sectionsFor(it) } ?: emptyList()
         scrollRow = 0
     }
 
-    private val visibleRows: Int get() = ((710f - top) / rowH).toInt()
+    /** Flattened visible rows: null = section header, else a property. */
+    private fun flatRows(): List<Any?> {
+        val out = ArrayList<Any?>()
+        for (section in sections) {
+            out.add(section)
+            if (!collapsed.contains(section.title)) {
+                out.addAll(section.props)
+            }
+        }
+        return out
+    }
 
-    private fun rowAt(y: Float): Int = scrollRow + ((y - top) / rowH).toInt()
+    private val visibleRows: Int get() = ((listBottom - listTop) / rowH).toInt()
+
+    // ------------------------------------------------------------- touching
 
     override fun onPanelTouch(pointerId: Int, x: Float, y: Float): Boolean {
-        if (x < 990f || x > 1280f || y < 40f || y > 720f) return false
-        if (x >= 1272f) {
+        if (x < 970f || x > 1280f || y < 46f || y > 720f) return false
+
+        val node = session.selected
+
+        // ---- node header block -------------------------------------
+        if (node != null && y >= 62f && y < 172f) {
+            when {
+                x in 982f..1012f && y in 66f..94f -> { // enabled checkbox
+                    session.pushUndo()
+                    node.active = !node.active
+                    session.dirty = true
+                }
+                x in 1020f..1270f && y in 66f..94f -> { // name field
+                    onEditText("name", node.name) { value ->
+                        if (value.isNotBlank()) {
+                            session.pushUndo()
+                            node.name = value.trim()
+                            session.dirty = true
+                            session.treeChanged.emit()
+                        }
+                    }
+                }
+                x in 1042f..1156f && y in 100f..128f -> { // tag field
+                    onEditText("tag", node.tag) { value ->
+                        session.pushUndo()
+                        node.tag = value
+                        session.dirty = true
+                    }
+                }
+                x in 1186f..1270f && y in 100f..128f -> { // order field (drag-scrub)
+                    if (node is com.twodzone.engine.scene.Node2D) {
+                        session.pushUndo()
+                        scrubGet = { node.zIndex.toFloat() }
+                        scrubSet = { node.zIndex = it.toInt() }
+                        scrubStep = 1f
+                        scrubX = x
+                    }
+                }
+                x in 1042f..1270f && y in 136f..164f -> { // parent field (read-only)
+                    // no-op
+                }
+            }
+            return true
+        }
+
+        // scrollbar
+        if (x >= 1272f && y >= listTop) {
             draggingBar = true
             return true
         }
-        val index = rowAt(y)
-        if (index !in props.indices) return true
-        when (val prop = props[index]) {
+
+        // ---- rows ---------------------------------------------------
+        if (y < listTop) return true
+        val rows = flatRows()
+        val index = scrollRow + ((y - listTop) / rowH).toInt()
+        val entry = rows.getOrNull(index) ?: return true
+
+        when (entry) {
+            is EditorTypes.Section -> {
+                if (collapsed.contains(entry.title)) collapsed.remove(entry.title)
+                else collapsed.add(entry.title)
+            }
             is EditorTypes.Prop.Num -> {
-                if (x >= 1104f) {
-                    session.pushUndo()
-                    scrubProp = prop
+                if (x >= 1096f) {
+                    scrubGet = entry.get
+                    scrubSet = entry.set
+                    scrubStep = entry.step
                     scrubX = x
-                    scrubbing = true
                 }
             }
             is EditorTypes.Prop.Bool -> {
                 session.pushUndo()
-                prop.set(!prop.get())
+                entry.set(!entry.get())
                 session.dirty = true
             }
-            is EditorTypes.Prop.Text -> onEditText(prop)
+            is EditorTypes.Prop.Text -> {
+                onEditText(entry.label, entry.get()) { value ->
+                    session.pushUndo()
+                    entry.set(value)
+                    session.dirty = true
+                }
+            }
             is EditorTypes.Prop.Choice -> {
                 session.pushUndo()
-                val next = (prop.get() + 1) % prop.options.size
-                prop.set(next)
+                entry.set((entry.get() + 1) % entry.options.size)
                 session.dirty = true
             }
+            is EditorTypes.Prop.Info -> Unit
         }
         return true
     }
 
     override fun onPanelMove(pointerId: Int, x: Float, y: Float) {
         if (draggingBar) {
-            val frac = ((y - top) / (710f - top)).coerceIn(0f, 1f)
-            scrollRow = (frac * props.size).toInt().coerceIn(0, (props.size - visibleRows).coerceAtLeast(0))
+            val rows = flatRows()
+            val frac = ((y - listTop) / (listBottom - listTop)).coerceIn(0f, 1f)
+            val maxScroll = (rows.size - visibleRows).coerceAtLeast(0)
+            scrollRow = (frac * rows.size).toInt().coerceIn(0, maxScroll)
             return
         }
-        val prop = scrubProp ?: return
-        if (!scrubbing) return
+        val set = scrubSet ?: return
+        val get = scrubGet ?: return
         val dx = x - scrubX
         scrubX = x
         val mult = if (kotlin.math.abs(dx) > 24f) 4f else 1f
-        prop.set(prop.get() + dx * 0.1f * prop.step * mult)
+        set(get() + dx * 0.1f * scrubStep * mult)
         session.dirty = true
     }
 
     override fun onPanelUp(pointerId: Int) {
-        scrubProp = null
-        scrubbing = false
+        scrubGet = null
+        scrubSet = null
         draggingBar = false
     }
 
-    override fun draw(r: Renderer) {
-        r.drawSolidRect(990f, 40f, 290f, 680f, Colors.rgb(42, 45, 58), alpha)
-        val node = session.selected
-        val header = if (node == null) "INSPECTOR" else "INSPECTOR — ${node::class.java.simpleName}"
-        drawHeader(r, header, 998f, 58f)
-        drawButtons(r)
+    // ---------------------------------------------------------------- draw
 
+    override fun draw(r: Renderer) {
+        r.drawSolidRect(970f, 46f, 310f, 674f, Colors.rgb(42, 45, 58), alpha)
+        r.drawText("INSPECTOR", 982f, 60f, 11f, Colors.rgb(196, 202, 218), alpha = alpha)
+
+        val node = session.selected
+        if (node == null) {
+            r.drawText("select a node", 1125f, 140f, 11f, Colors.withAlpha(Colors.WHITE, 0.4f), Paint.Align.CENTER, alpha)
+            drawButtons(r)
+            return
+        }
+
+        // ---- header block ---------------------------------------------
+        // enabled checkbox + name field
+        val cbX = 982f
+        r.drawRectOutline(cbX, 70f, 24f, 24f, Colors.rgb(150, 158, 178), 1.5f, alpha)
+        if (node.active) {
+            r.drawSolidRect(cbX + 3f, 73f, 18f, 18f, Colors.rgb(80, 130, 235), alpha)
+        }
+        fieldBox(r, 1020f, 66f, 250f, 28f, node.name)
+
+        // tag + order
+        r.drawText("Tag", 982f, 118f, 10f, Colors.rgb(196, 202, 218), alpha = alpha)
+        fieldBox(r, 1042f, 100f, 114f, 28f, node.tag)
+        r.drawText("Order", 1162f, 118f, 10f, Colors.rgb(196, 202, 218), alpha = alpha)
+        val order = if (node is com.twodzone.engine.scene.Node2D) node.zIndex.toString() else "0"
+        fieldBox(r, 1186f, 100f, 84f, 28f, order)
+
+        // parent
+        r.drawText("Parent", 982f, 154f, 10f, Colors.rgb(196, 202, 218), alpha = alpha)
+        fieldBox(r, 1042f, 136f, 228f, 28f, node.parent?.name ?: "(none)")
+
+        r.drawLine(978f, 176f, 1272f, 176f, Colors.withAlpha(Colors.WHITE, 0.12f), 1f, alpha)
+
+        // ---- sections -------------------------------------------------
+        val rows = flatRows()
         for (i in 0 until visibleRows) {
             val index = scrollRow + i
-            if (index >= props.size) break
-            val prop = props[index]
-            val y = top + i * rowH
+            if (index >= rows.size) break
+            val entry = rows[index]
+            val y = listTop + i * rowH
 
-            if (i % 2 == 0) {
-                r.drawSolidRect(994f, y, 276f, rowH, Colors.withAlpha(Colors.WHITE, 0.03f), alpha)
-            }
-            r.drawText(prop.label, 1000f, y + 14f, 9f, Colors.rgb(196, 200, 212), alpha = alpha)
-
-            when (prop) {
-                is EditorTypes.Prop.Num ->
-                    r.drawText(format(prop.get()), 1266f, y + 14f, 9f, Colors.rgb(255, 214, 120), Paint.Align.RIGHT, alpha)
-                is EditorTypes.Prop.Bool -> {
-                    val on = prop.get()
-                    val bx = 1246f
-                    r.drawRectOutline(bx, y + 4f, 13f, 13f, Colors.rgb(150, 158, 178), 1f, alpha)
-                    if (on) r.drawSolidRect(bx + 3f, y + 7f, 7f, 7f, Colors.rgb(120, 220, 140), alpha)
+            when (entry) {
+                is EditorTypes.Section -> {
+                    r.drawSolidRect(976f, y + 1f, 296f, rowH - 2f, Colors.rgb(52, 56, 74), alpha)
+                    val arrow = if (collapsed.contains(entry.title)) "▸" else "▾"
+                    r.drawText("$arrow  ${entry.title}", 988f, y + 15f, 10f, Colors.rgb(232, 235, 244), alpha = alpha)
                 }
-                is EditorTypes.Prop.Text -> {
-                    val value = prop.get()
-                    val short = if (value.length > 22) value.substring(0, 22) + "…" else value
-                    r.drawText(short, 1266f, y + 14f, 9f, Colors.rgb(150, 200, 255), Paint.Align.RIGHT, alpha)
+                is EditorTypes.Prop -> {
+                    if (i % 2 == 0) {
+                        r.drawSolidRect(976f, y, 296f, rowH, Colors.withAlpha(Colors.WHITE, 0.03f), alpha)
+                    }
+                    r.drawText(entry.label, 996f, y + 15f, 9.5f, Colors.rgb(196, 200, 212), alpha = alpha)
+                    drawValue(r, entry, y)
                 }
-                is EditorTypes.Prop.Choice -> {
-                    val label = prop.options.getOrElse(prop.get()) { "?" }
-                    r.drawText(label, 1266f, y + 14f, 9f, Colors.rgb(150, 200, 255), Paint.Align.RIGHT, alpha)
-                }
+                else -> Unit
             }
         }
 
-        if (props.size > visibleRows) {
-            val barX = 1274f
-            val thumbH = ((710f - top) * visibleRows / props.size).coerceAtLeast(12f)
-            val maxScroll = (props.size - visibleRows).coerceAtLeast(1)
-            val thumbY = top + (710f - top - thumbH) * scrollRow / maxScroll
-            r.drawSolidRect(barX, top, 4f, 710f - top, Colors.withAlpha(Colors.BLACK, 0.4f), alpha)
-            r.drawSolidRect(barX, thumbY, 4f, thumbH, Colors.withAlpha(Colors.WHITE, 0.5f), alpha)
+        // scrollbar
+        if (rows.size > visibleRows) {
+            val maxScroll = (rows.size - visibleRows).coerceAtLeast(1)
+            val thumbH = ((listBottom - listTop) * visibleRows / rows.size).coerceAtLeast(12f)
+            val thumbY = listTop + (listBottom - listTop - thumbH) * scrollRow / maxScroll
+            r.drawSolidRect(1274f, listTop, 4f, listBottom - listTop, Colors.withAlpha(Colors.BLACK, 0.4f), alpha)
+            r.drawSolidRect(1274f, thumbY, 4f, thumbH, Colors.withAlpha(Colors.WHITE, 0.5f), alpha)
         }
 
-        if (props.isEmpty()) {
-            r.drawText("select a node", 1135f, 120f, 10f, Colors.withAlpha(Colors.WHITE, 0.4f), Paint.Align.CENTER, alpha)
+        drawButtons(r)
+    }
+
+    private fun fieldBox(r: Renderer, x: Float, y: Float, w: Float, h: Float, text: String) {
+        r.drawSolidRect(x, y, w, h, Colors.rgb(32, 34, 46), alpha)
+        r.drawRectOutline(x, y, w, h, Colors.withAlpha(Colors.WHITE, 0.18f), 1f, alpha)
+        val short = if (text.length > (w / 6.2f).toInt()) text.substring(0, (w / 6.2f).toInt()) + "…" else text
+        r.drawText(short, x + 8f, y + h * 0.68f, 10f, Colors.rgb(228, 231, 240), alpha = alpha)
+    }
+
+    private fun drawValue(r: Renderer, prop: EditorTypes.Prop, y: Float) {
+        when (prop) {
+            is EditorTypes.Prop.Num ->
+                r.drawText(format(prop.get()), 1266f, y + 15f, 9.5f, Colors.rgb(255, 214, 120), Paint.Align.RIGHT, alpha)
+            is EditorTypes.Prop.Bool -> {
+                val on = prop.get()
+                r.drawRectOutline(1244f, y + 5f, 13f, 13f, Colors.rgb(150, 158, 178), 1f, alpha)
+                if (on) r.drawSolidRect(1247f, y + 8f, 7f, 7f, Colors.rgb(120, 220, 140), alpha)
+            }
+            is EditorTypes.Prop.Text -> {
+                val value = prop.get()
+                val short = if (value.length > 24) value.substring(0, 24) + "…" else value
+                r.drawText(short, 1266f, y + 15f, 9.5f, Colors.rgb(150, 200, 255), Paint.Align.RIGHT, alpha)
+            }
+            is EditorTypes.Prop.Choice -> {
+                val label = prop.options.getOrElse(prop.get()) { "?" }
+                r.drawText(label, 1266f, y + 15f, 9.5f, Colors.rgb(150, 200, 255), Paint.Align.RIGHT, alpha)
+            }
+            is EditorTypes.Prop.Info ->
+                r.drawText(prop.value(), 1266f, y + 15f, 9.5f, Colors.rgb(180, 186, 200), Paint.Align.RIGHT, alpha)
         }
     }
 

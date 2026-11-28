@@ -178,12 +178,14 @@ Visual assets resolve at load time through `AssetRegistry` by string key, so sce
 A Godot-style 2D editor at virtual 1280×720 built with the engine UI toolkit:
 `EditorApp` (boot + demo-project generation), `EditorSession` (detached tree,
 selection, tools, JSON-snapshot undo/redo, `filesDir/z2project/scenes` persistence),
-`EditorTypes` (creatable type registry + inspector property model), dock panels
-(`Toolbar`, `SceneTreePanel` on `UITree`, `InspectorPanel` with drag-scrub numerics,
-`FileSystemPanel` on `UIList`, `BottomPanel` with Output/Script tabs), and
-`EditorViewport` (world grid, z-sorted tree rendering, placeholders and selection
-gizmos, drag-move with snapping, tile paint/erase, one- and two-finger panning).
-`PlayScene` runs the saved JSON live; `Dialogs` provides modal pickers and input.
+`EditorTypes` (creatable type registry + inspector section model), dock panels
+(`Toolbar` with menu/tools/play-pause-stop/undo-redo, `SceneTreePanel` with
+per-type icons + visibility eyes, `InspectorPanel` with a node header block and
+collapsible drag-scrub sections, `BottomPanel` with Console/Assets/Script/Files
+tabs), `EditorViewport` (world grid, origin axes, camera bounds, move/rotate/scale
+gizmos, drag with snapping, tile paint/erase, one- and two-finger panning) and
+`ViewportHud` (status chip + zoom widget). `PlayScene` runs the saved JSON live
+with pause support; `Dialogs` provides modal pickers and input.
 
 ## Threading Model
 

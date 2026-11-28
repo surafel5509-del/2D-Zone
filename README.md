@@ -29,23 +29,30 @@ them as artifacts (no binary artifacts are ever committed to the repository).
 
 A Godot-style 2D editor, 1280×720 landscape, built with the engine UI toolkit:
 
-- **Toolbar** — NEW / OPEN / SAVE / SAVE AS, tools (SELECT, TILE, ERASE, PAN),
-  GRID and SNAP toggles, zoom, UNDO/REDO (60-step), PLAY / STOP.
-- **Scene tree** (left) — the node hierarchy with ADD / DEL / DUP / REN.
+- **Top bar** — project/scene title (`z2project / scene`), main menu (file ops,
+  grid/snap, about), transform tools (**MOVE / ROTATE / SCALE / PAN**), tile
+  tools (TILE/ERASE), GRID/SNAP toggles, **▶ PLAY / ❚❚ PAUSE / ■ STOP** and
+  **↶/↷ UNDO/REDO** (60-step).
+- **Hierarchy** (left) — flat rows with per-type colour icons, indent guides,
+  expand/collapse arrows and **per-node visibility eyes**; ADD / DEL / DUP / REN.
   Every engine node type is creatable: Node2D, Sprite2D, AnimatedSprite2D,
   TextLabel, TileMap, StaticBody2D, KinematicBody2D, RigidBody2D, Area2D,
   Camera2D, UIButton, UIPanel, ScriptNode.
-- **Inspector** (right) — per-type properties (position, rotation, scale, z,
-  alpha, textures, tile cell size, body shapes, script code, …) with
-  **drag-scrub numeric editing**, toggle checkboxes, text and choice rows.
+- **Inspector** (right) — node header block (**enabled checkbox + name field,
+  tag + order fields, parent**), collapsible sections (Transform, Sprite, Text,
+  TileMap, Camera, Body, Script, Node) with **drag-scrub numeric editing**,
+  toggle checkboxes, text and choice rows.
 - **Viewport** (centre) — renders the edited scene through the editor camera,
-  with a world grid, node placeholders, selection gizmos and handles,
-  drag-move with snapping, tile painting/erasing and one- or two-finger panning.
-- **Files** (bottom-left) — scene documents in `z2project/scenes/*.json`.
-- **Output / Script** (bottom) — the editor log and a code editor tab that
-  edits the selected ScriptNode (or TextLabel) with APPLY.
+  with a world grid, **origin axes (red X / green Y)**, **camera view bounds**,
+  node placeholders, and per-tool gizmos: **move arrows** (axis-locked drags),
+  **rotate ring** with angle readout, **scale handles**. Status chip
+  (`EDIT · scene · FPS · N objects`) and a zoom widget in the corner;
+  drag-move with snapping, tile painting/erasing, one- and two-finger panning.
+- **Console / Assets / Script / Files** (bottom tabs) — the editor log with
+  CLEAR, the **tile palette** (tap to pick the paint brush), a code editor for
+  the selected ScriptNode/TextLabel with APPLY, and scene-file management.
 - **Play testing** — PLAY serializes the scene and runs it live (physics,
-  scripts, input); STOP returns to the editor state.
+  scripts, input); PAUSE freezes/resumes; STOP returns to the editor state.
 - **Scenes persist** as JSON through `SceneIO` — assets resolve through the
   `AssetRegistry` by key, so projects stay fully text-based.
 - First launch generates a **demo scene**: tile terrain, two scripted enemies,
