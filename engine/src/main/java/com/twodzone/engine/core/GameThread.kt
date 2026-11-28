@@ -53,6 +53,7 @@ internal class GameThread(
             if (frameDt > 0.25f) frameDt = 0.25f   // avoid spiral of death
 
             // --- fixed-timestep updates
+            val updateStart = System.nanoTime()
             accumulator += frameDt
             var steps = 0
             while (accumulator >= fixedDt && steps < 8) {
@@ -61,23 +62,17 @@ internal class GameThread(
                 steps++
             }
             if (steps == 8) accumulator = 0f
+            val updateMs = (System.nanoTime() - updateStart) / 1_000_000f
+            game.stats.updateMs = game.stats.updateMs * 0.9f + updateMs * 0.1f
 
-            // --- render
-            val canvas = try {
-                holder.lockCanvas()
+            // --- render (Canvas or OpenGL backend)
+            val renderStart = System.nanoTime()
+            try {
+                game.tickRenderFrame()
             } catch (_: Exception) {
-                null
             }
-            if (canvas != null) {
-                try {
-                    game.tickRender(canvas)
-                } finally {
-                    try {
-                        holder.unlockCanvasAndPost(canvas)
-                    } catch (_: Exception) {
-                    }
-                }
-            }
+            val renderMs = (System.nanoTime() - renderStart) / 1_000_000f
+            game.stats.renderMs = game.stats.renderMs * 0.9f + renderMs * 0.1f
 
             // --- fps meter
             fpsTimer += frameDt

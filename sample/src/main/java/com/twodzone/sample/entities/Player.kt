@@ -181,6 +181,13 @@ class Player(private val level: LevelScene) : KinematicBody2D("Player") {
                 level.addScore(250)
             }
         }
+        // Launch physics crates.
+        val dir = if (facingRight) 1f else -1f
+        for (crate in level.crates) {
+            if (rect.intersects(crate.getAABB())) {
+                crate.launch(dir)
+            }
+        }
     }
 
     private fun checkEnemyContact() {

@@ -36,7 +36,7 @@ class GameView @JvmOverloads constructor(
         isFocusable = true
         isFocusableInTouchMode = true
         game.view = this
-        game.renderer = Renderer(game.config)
+        game.renderer = Renderer(game.config, holder)
         game.audio = com.twodzone.engine.audio.AudioEngine(context.applicationContext)
     }
 
@@ -47,6 +47,9 @@ class GameView @JvmOverloads constructor(
             created = true
             game.onCreate()
         }
+        // (Re)initialize the rendering backend for the new surface
+        // (OpenGL when available, Canvas fallback).
+        game.renderer.initBackend()
         startThread()
     }
 
@@ -57,6 +60,7 @@ class GameView @JvmOverloads constructor(
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         stopThread()
+        game.renderer.shutdownBackend()
     }
 
     private fun startThread() {
@@ -86,6 +90,7 @@ class GameView @JvmOverloads constructor(
 
     fun destroyGame() {
         stopThread()
+        game.renderer.shutdownBackend()
         game.onDispose()
     }
 

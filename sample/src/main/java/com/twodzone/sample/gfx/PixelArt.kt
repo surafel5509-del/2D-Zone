@@ -258,4 +258,20 @@ object PixelArt {
         paint.color = Color.rgb(120, 235, 160)
         canvas.drawRect(2f, 2f, 5f, 5f, paint)
     }
+
+    fun crate(): Texture = create(14, 14) { canvas, paint ->
+        paint.color = Color.rgb(150, 102, 60)
+        canvas.drawRect(0f, 0f, 14f, 14f, paint)
+        paint.color = Color.rgb(120, 80, 46)
+        canvas.drawRect(0f, 0f, 14f, 1.5f, paint)
+        canvas.drawRect(0f, 12.5f, 14f, 14f, paint)
+        canvas.drawRect(0f, 0f, 1.5f, 14f, paint)
+        canvas.drawRect(12.5f, 0f, 14f, 14f, paint)
+        paint.color = Color.rgb(168, 120, 74)
+        canvas.drawRect(2f, 2f, 12f, 3.5f, paint)
+        canvas.drawRect(2f, 10.5f, 12f, 12f, paint)
+        paint.color = Color.rgb(120, 80, 46)
+        canvas.drawLine(2f, 2f, 12f, 12f, paint)
+        canvas.drawLine(12f, 2f, 2f, 12f, paint)
+    }
 }

@@ -47,6 +47,7 @@ class PlatformerGame : Game() {
         input.bindKey("attack", KeyEvent.KEYCODE_X)
         input.bindKey("pause", KeyEvent.KEYCODE_BACK)
         input.bindKey("pause", KeyEvent.KEYCODE_P)
+        input.bindKey("debug", KeyEvent.KEYCODE_F1)
         input.bindKey("confirm", KeyEvent.KEYCODE_ENTER)
     }
 }

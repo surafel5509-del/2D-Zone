@@ -84,6 +84,16 @@ class GameAudio(context: Context, private val audio: AudioEngine) {
         audio.play(name, volume, pitch)
     }
 
+    /** Positional playback: volume and stereo pan follow the world position. */
+    fun playAt(
+        name: String,
+        x: Float,
+        y: Float,
+        camera: com.twodzone.engine.graphics.Camera2D?
+    ) {
+        audio.playAt(name, x, y, camera)
+    }
+
     fun startMusic() {
         audio.playMusic(musicFile, loop = true, volume = 0.85f)
     }

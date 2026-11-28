@@ -77,8 +77,8 @@ abstract class Game {
         stats.updateCount++
     }
 
-    internal fun tickRender(canvas: android.graphics.Canvas) {
-        renderer.beginFrame(canvas)
+    internal fun tickRenderFrame() {
+        renderer.beginFrame()
         sceneManager.render(renderer)
         renderer.endFrame()
         stats.frameCount++

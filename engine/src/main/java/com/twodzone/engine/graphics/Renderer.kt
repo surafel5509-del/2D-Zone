@@ -1,34 +1,38 @@
 package com.twodzone.engine.graphics
 
-import android.graphics.Canvas
-import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffColorFilter
-import android.graphics.Rect
-import android.graphics.RectF
-import android.graphics.Typeface
+import android.view.SurfaceHolder
 import com.twodzone.engine.core.EngineConfig
 import com.twodzone.engine.core.ResizeMode
-import com.twodzone.engine.math.Mathf
+import com.twodzone.engine.graphics.backend.CanvasBackend
+import com.twodzone.engine.graphics.backend.GLBackend
+import com.twodzone.engine.graphics.backend.RenderBackend
+import com.twodzone.engine.graphics.backend.Viewport
 import com.twodzone.engine.math.Rect2
 import com.twodzone.engine.math.Vector2
 
 /**
- * Canvas-based renderer with a virtual-resolution viewport and camera
- * transforms. All engine drawing goes through this class.
+ * The engine's renderer façade: virtual-resolution viewport + camera
+ * transforms on top of a pluggable [RenderBackend].
+ *
+ * Backends:
+ *  - **OpenGL ES 2.0** ([GLBackend]): GPU batched rendering (default in AUTO mode)
+ *  - **Canvas** ([CanvasBackend]): software fallback, used automatically when
+ *    the GL context cannot be created
  *
  * Transform stack contract:
  *  - [beginFrame] / [endFrame] wrap the whole frame
  *  - [pushWorld] / [pop] apply the camera transform (world space)
  *  - [pushScreen] / [pop] apply the viewport transform (virtual screen space)
  */
-class Renderer(val config: EngineConfig) {
-
-    private lateinit var canvas: Canvas
+class Renderer(val config: EngineConfig, private val holder: SurfaceHolder) {
 
     /** Draw calls issued this frame (for the debug overlay). */
-    var drawCalls: Int = 0
+    val drawCalls: Int
+        get() = backend?.drawCalls ?: 0
+
+    /** Name of the active backend: "OpenGL" or "Canvas". */
+    var backendName: String = "Canvas"
         private set
 
     /** The camera currently applied by [pushWorld], if any. */
@@ -48,20 +52,9 @@ class Renderer(val config: EngineConfig) {
     val virtualWidth: Float get() = config.virtualWidth.toFloat()
     val virtualHeight: Float get() = config.virtualHeight.toFloat()
 
-    // Letterbox mapping device pixels -> virtual pixels.
-    private var vpScale = 1f
-    private var vpOffX = 0f
-    private var vpOffY = 0f
+    val viewport = Viewport()
 
-    private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
-    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Typeface.MONOSPACE
-    }
-    private val matrix = Matrix()
-    private val srcRect = Rect()
-    private val dstRect = RectF()
+    private var backend: RenderBackend? = null
 
     // ------------------------------------------------------------- viewport
 
@@ -71,15 +64,26 @@ class Renderer(val config: EngineConfig) {
         val sx = width / virtualWidth
         val sy = height / virtualHeight
         vpScale = if (config.resizeMode == ResizeMode.STRETCH) {
-            // Non-uniform: emulate by min scale (uniform) + letterbox still looks
-            // better for pixel art; STRETCH fills the screen using max scale and
-            // lets drawing overflow be clipped.
             Math.max(sx, sy)
         } else {
             Math.min(sx, sy)
         }
         vpOffX = (width - virtualWidth * vpScale) * 0.5f
         vpOffY = (height - virtualHeight * vpScale) * 0.5f
+    }
+
+    private var vpScale = 1f
+    private var vpOffX = 0f
+    private var vpOffY = 0f
+
+    private fun updateViewport() {
+        viewport.screenW = screenWidth
+        viewport.screenH = screenHeight
+        viewport.vpScale = vpScale
+        viewport.vpOffX = vpOffX
+        viewport.vpOffY = vpOffY
+        viewport.virtualW = virtualWidth
+        viewport.virtualH = virtualHeight
     }
 
     /** Converts device screen pixels to virtual screen pixels. */
@@ -96,63 +100,92 @@ class Renderer(val config: EngineConfig) {
         return out
     }
 
+    // -------------------------------------------------------------- backend
+
+    /**
+     * Initializes the rendering backend for a (re)created surface.
+     * Attempts the OpenGL backend first (unless disabled) and falls back to
+     * Canvas rendering if the GL context cannot be created.
+     */
+    fun initBackend(): Boolean {
+        shutdownBackend()
+        updateViewport()
+
+        var usedGl = false
+        if (config.renderBackend != com.twodzone.engine.core.RenderAPI.CANVAS) {
+            val gl = GLBackend(holder)
+            val ok = holder.surface?.let { gl.attachSurface(it) } ?: false
+            if (ok && gl.isValid) {
+                backend = gl
+                backendName = "OpenGL"
+                usedGl = true
+            } else {
+                gl.shutdown()
+            }
+        }
+        if (!usedGl) {
+            backend = CanvasBackend(holder)
+            backendName = "Canvas"
+        }
+        return usedGl
+    }
+
+    fun shutdownBackend() {
+        backend?.shutdown()
+        backend = null
+    }
+
     // --------------------------------------------------------------- frame
 
-    fun beginFrame(canvas: Canvas) {
-        this.canvas = canvas
-        drawCalls = 0
-        canvas.drawColor(Colors.BLACK)
+    fun beginFrame() {
+        updateViewport()
+        backend?.beginFrame(viewport, Colors.BLACK)
     }
 
     fun endFrame() {
-        // Nothing to finalize with Canvas rendering; kept for symmetry/backends.
+        backend?.endFrame()
     }
 
     /** Fills the whole device screen (ignores transforms; covers letterbox bars). */
     fun drawDeviceBackground(color: Int) {
-        canvas.drawColor(color)
+        backend?.drawDeviceBackground(color)
     }
 
     // ---------------------------------------------------------- transforms
 
     fun pushWorld(camera: Camera2D?) {
-        canvas.save()
         this.camera = camera
-        canvas.translate(vpOffX, vpOffY)
-        canvas.scale(vpScale, vpScale)
         if (camera != null) {
-            val zoomX = camera.zoom
-            val zoomY = camera.zoom
-            canvas.translate(virtualWidth * 0.5f, virtualHeight * 0.5f)
-            canvas.scale(zoomX, zoomY)
-            canvas.translate(-camera.renderX, -camera.renderY)
-
-            val halfW = virtualWidth * 0.5f / zoomX
-            val halfH = virtualHeight * 0.5f / zoomY
-            viewRect.set(camera.renderX - halfW, camera.renderY - halfH, halfW * 2f, halfH * 2f)
+            val halfW = virtualWidth * 0.5f / camera.zoom
+            val halfH = virtualHeight * 0.5f / camera.zoom
+            viewRect.set(
+                camera.renderX - halfW,
+                camera.renderY - halfH,
+                halfW * 2f,
+                halfH * 2f
+            )
         } else {
             viewRect.set(0f, 0f, virtualWidth, virtualHeight)
         }
+        backend?.pushWorld(viewport, camera)
     }
 
     fun pushScreen() {
-        canvas.save()
         this.camera = null
-        canvas.translate(vpOffX, vpOffY)
-        canvas.scale(vpScale, vpScale)
         viewRect.set(0f, 0f, virtualWidth, virtualHeight)
+        backend?.pushScreen(viewport)
     }
 
     fun pop() {
-        canvas.restore()
+        backend?.pop()
     }
 
     // ------------------------------------------------------------ world<->screen
 
     fun worldToScreen(wx: Float, wy: Float, out: Vector2): Vector2 {
         val cam = camera
-        var vx: Float
-        var vy: Float
+        val vx: Float
+        val vy: Float
         if (cam != null) {
             vx = virtualWidth * 0.5f + cam.zoom * (wx - cam.renderX)
             vy = virtualHeight * 0.5f + cam.zoom * (wy - cam.renderY)
@@ -199,44 +232,19 @@ class Renderer(val config: EngineConfig) {
         color: Int = Colors.WHITE,
         alpha: Float = 1f
     ) {
-        if (region == null || width <= 0f || height <= 0f) return
-        val bitmap = region.texture.bitmap
-        if (bitmap.isRecycled) return
-
-        bitmapPaint.alpha = (alpha.coerceIn(0f, 1f) * 255f).toInt()
-        bitmapPaint.colorFilter = if (color != Colors.WHITE) {
-            PorterDuffColorFilter(color, PorterDuff.Mode.MULTIPLY)
-        } else {
-            null
-        }
-
-        matrix.reset()
-        matrix.postTranslate(-originX, -originY)
-        if (flipX || flipY) {
-            matrix.postScale(if (flipX) -1f else 1f, if (flipY) -1f else 1f)
-        }
-        if (rotationRad != 0f) {
-            matrix.postRotate(Mathf.radToDeg(rotationRad))
-        }
-        matrix.postTranslate(x + originX, y + originY)
-
-        srcRect.set(region.srcX, region.srcY, region.srcX + region.srcWidth, region.srcY + region.srcHeight)
-        dstRect.set(0f, 0f, width, height)
-
-        canvas.save()
-        canvas.concat(matrix)
-        canvas.drawBitmap(bitmap, srcRect, dstRect, bitmapPaint)
-        canvas.restore()
-        drawCalls++
+        val r = region ?: return
+        if (width <= 0f || height <= 0f) return
+        if (r.texture.bitmap.isRecycled) return
+        backend?.drawRegion(
+            r.texture, r.srcX, r.srcY, r.srcWidth, r.srcHeight,
+            x, y, width, height,
+            rotationRad, originX, originY,
+            flipX, flipY, color, alpha
+        )
     }
 
     fun drawSolidRect(x: Float, y: Float, width: Float, height: Float, color: Int, alpha: Float = 1f) {
-        fillPaint.style = Paint.Style.FILL
-        fillPaint.color = color
-        fillPaint.alpha = (alpha.coerceIn(0f, 1f) * 255f).toInt()
-        fillPaint.colorFilter = null
-        canvas.drawRect(x, y, x + width, y + height, fillPaint)
-        drawCalls++
+        backend?.drawSolidRect(x, y, width, height, color, alpha)
     }
 
     fun drawRectOutline(
@@ -248,24 +256,11 @@ class Renderer(val config: EngineConfig) {
         strokeWidth: Float = 1f,
         alpha: Float = 1f
     ) {
-        strokePaint.style = Paint.Style.STROKE
-        strokePaint.color = color
-        strokePaint.alpha = (alpha.coerceIn(0f, 1f) * 255f).toInt()
-        strokePaint.strokeWidth = strokeWidth
-        strokePaint.colorFilter = null
-        canvas.drawRect(x, y, x + width, y + height, strokePaint)
-        drawCalls++
+        backend?.drawRectOutline(x, y, width, height, color, strokeWidth, alpha)
     }
 
     fun drawCircle(x: Float, y: Float, radius: Float, color: Int, alpha: Float = 1f, filled: Boolean = true) {
-        val paint = if (filled) fillPaint else strokePaint
-        paint.style = if (filled) Paint.Style.FILL else Paint.Style.STROKE
-        paint.color = color
-        paint.alpha = (alpha.coerceIn(0f, 1f) * 255f).toInt()
-        paint.colorFilter = null
-        if (!filled) paint.strokeWidth = 1.5f
-        canvas.drawCircle(x, y, radius, paint)
-        drawCalls++
+        backend?.drawCircle(x, y, radius, color, alpha, filled)
     }
 
     fun drawLine(
@@ -277,13 +272,7 @@ class Renderer(val config: EngineConfig) {
         strokeWidth: Float = 1f,
         alpha: Float = 1f
     ) {
-        strokePaint.style = Paint.Style.STROKE
-        strokePaint.color = color
-        strokePaint.alpha = (alpha.coerceIn(0f, 1f) * 255f).toInt()
-        strokePaint.strokeWidth = strokeWidth
-        strokePaint.colorFilter = null
-        canvas.drawLine(x1, y1, x2, y2, strokePaint)
-        drawCalls++
+        backend?.drawLine(x1, y1, x2, y2, color, strokeWidth, alpha)
     }
 
     fun drawText(
@@ -295,18 +284,10 @@ class Renderer(val config: EngineConfig) {
         align: Paint.Align = Paint.Align.LEFT,
         alpha: Float = 1f
     ) {
-        textPaint.style = Paint.Style.FILL
-        textPaint.textSize = size
-        textPaint.textAlign = align
-        textPaint.color = color
-        textPaint.alpha = (alpha.coerceIn(0f, 1f) * 255f).toInt()
-        textPaint.colorFilter = null
-        canvas.drawText(text, x, y, textPaint)
-        drawCalls++
+        backend?.drawText(text, x, y, size, color, align, alpha)
     }
 
     fun measureText(text: String, size: Float): Float {
-        textPaint.textSize = size
-        return textPaint.measureText(text)
+        return backend?.measureText(text, size) ?: 0f
     }
 }

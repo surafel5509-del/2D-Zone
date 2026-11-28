@@ -9,6 +9,18 @@ enum class ResizeMode {
     STRETCH
 }
 
+/** Which rendering backend to use. */
+enum class RenderAPI {
+    /** Try OpenGL (GPU, batched), fall back to Canvas automatically. */
+    AUTO,
+
+    /** Force the software Canvas renderer. */
+    CANVAS,
+
+    /** Force the OpenGL renderer (no fallback). */
+    OPENGL
+}
+
 /** Engine configuration, set before the game view starts its loop. */
 class EngineConfig {
     /** Virtual (game) resolution. All game logic and UI work in these units. */
@@ -23,6 +35,9 @@ class EngineConfig {
 
     var resizeMode: ResizeMode = ResizeMode.FIT
 
+    /** Rendering backend (GPU OpenGL with Canvas fallback by default). */
+    var renderBackend: RenderAPI = RenderAPI.AUTO
+
     /** Draws the engine debug overlay (fps, draw calls, body count). */
     var debugOverlay: Boolean = false
 
@@ -34,6 +49,12 @@ class EngineConfig {
 class GameStats {
     /** Measured frames per second (smoothed). */
     var fps: Float = 0f
+
+    /** Smoothed duration of one update pass, milliseconds. */
+    var updateMs: Float = 0f
+
+    /** Smoothed duration of one render pass, milliseconds. */
+    var renderMs: Float = 0f
 
     /** Total updates since startup. */
     var updateCount: Long = 0

@@ -7,7 +7,8 @@ package com.twodzone.sample
  *   '#' grass top, '=' dirt, 'X' stone, '-' one-way plank, '^' spikes
  * Entity legend:
  *   'P' player spawn, 'E' enemy, 'C' coin, 'K' checkpoint, 'G' goal,
- *   'M' horizontal moving platform, 'V' vertical moving platform
+ *   'M' horizontal moving platform, 'V' vertical moving platform,
+ *   'B' physics crate
  */
 object LevelData {
 
@@ -50,6 +51,8 @@ object LevelData {
         ground(0, 24)
         set(4, 15, 'P')
         coins(9 to 14, 10 to 14, 11 to 14)
+        set(13, 15, 'B')
+        set(14, 15, 'B')
         set(18, 15, 'E')
 
         // ---- 29..42 second field --------------------------------------------
@@ -76,6 +79,8 @@ object LevelData {
         platform(63, 74, 11)
         coins(66 to 9, 67 to 9, 68 to 9)
         set(70, 10, 'E')
+        set(72, 10, 'B')
+        set(73, 10, 'B')
 
         // ---- 75..78 gap with planks ----------------------------------------
         fill(75, 75, 13, 13, '-')
@@ -102,6 +107,8 @@ object LevelData {
         set(106, 15, '^')
         fill(103, 108, 13, 13, '-')
         coins(104 to 11, 105 to 11, 106 to 11)
+        set(109, 15, 'B')
+        set(110, 15, 'B')
         set(112, 15, 'E')
 
         // ---- 117..134 floating islands --------------------------------------

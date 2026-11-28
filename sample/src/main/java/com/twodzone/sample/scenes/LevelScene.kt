@@ -15,6 +15,7 @@ import com.twodzone.sample.PlatformerGame
 import com.twodzone.sample.entities.Checkpoint
 import com.twodzone.sample.entities.Coin
 import com.twodzone.sample.entities.Enemy
+import com.twodzone.sample.entities.PhysicsCrate
 import com.twodzone.sample.entities.GameFX
 import com.twodzone.sample.entities.GoalFlag
 import com.twodzone.sample.entities.MovingPlatform
@@ -34,7 +35,10 @@ class LevelScene : Scene("Level") {
         private set
 
     val enemies = ArrayList<Enemy>()
+    val crates = ArrayList<PhysicsCrate>()
     val fx = GameFX()
+
+    private val debugOverlay = com.twodzone.engine.debug.DebugOverlay()
 
     private lateinit var hud: Hud
     private val checkpoint = Vector2()
@@ -79,6 +83,18 @@ class LevelScene : Scene("Level") {
         pauseButton.position.set(458f, 44f)
         pauseButton.onClick.connect { openPause() }
         addChild(pauseButton)
+
+        // Debug toggle (collision shapes + engine stats).
+        debugOverlay.visible = false
+        addChild(debugOverlay)
+        val debugButton = UIButton("DebugButton")
+        debugButton.text = "D"
+        debugButton.width = 26f
+        debugButton.height = 16f
+        debugButton.fontSize = 8f
+        debugButton.position.set(458f, 62f)
+        debugButton.onClick.connect { toggleDebug() }
+        addChild(debugButton)
 
         (game as PlatformerGame).sfx.startMusic()
     }
@@ -167,6 +183,11 @@ class LevelScene : Scene("Level") {
                     'C' -> addChild(Coin(this, cx, cy))
                     'K' -> addChild(Checkpoint(this, cx, cy))
                     'G' -> addChild(GoalFlag(this, cx, cy))
+                    'B' -> {
+                        val crate = PhysicsCrate(cx, cy)
+                        crates.add(crate)
+                        addChild(crate)
+                    }
                     'M' -> addChild(MovingPlatform(cx, cy, cx + 3.2f * 16f, cy))
                     'V' -> addChild(MovingPlatform(cx, cy, cx, cy - 3.4f * 16f))
                 }
@@ -199,6 +220,10 @@ class LevelScene : Scene("Level") {
             openPause()
             return
         }
+        if (game.input.isActionJustPressed("debug")) {
+            toggleDebug()
+            return
+        }
 
         // Fell out of the world?
         if (player.position.y > LevelData.ROWS * 16f + 64f &&
@@ -214,10 +239,22 @@ class LevelScene : Scene("Level") {
         game.sceneManager.push(PauseMenu())
     }
 
+    private fun toggleDebug() {
+        val enabled = !game.config.debugPhysics
+        game.config.debugPhysics = enabled
+        debugOverlay.visible = enabled
+        playSound("pause")
+    }
+
     // --------------------------------------------------------------- hooks
 
     fun playSound(name: String) {
         (game as PlatformerGame).sfx.play(name)
+    }
+
+    /** Positional sound: volume and pan follow the world position. */
+    fun playSoundAt(name: String, x: Float, y: Float) {
+        (game as PlatformerGame).sfx.playAt(name, x, y, camera)
     }
 
     fun addScore(amount: Int) {
@@ -234,7 +271,7 @@ class LevelScene : Scene("Level") {
         addScore(100)
         hud.coins = coinsCollected
         fx.coinAt(x, y)
-        playSound("coin")
+        playSoundAt("coin", x, y)
     }
 
     fun activateCheckpoint(x: Float, y: Float) {

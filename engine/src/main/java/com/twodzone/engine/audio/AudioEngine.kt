@@ -37,11 +37,38 @@ class AudioEngine(private val context: Context) {
         return id
     }
 
-    /** Plays a registered sound. */
-    fun play(name: String, volume: Float = 1f, pitch: Float = 1f) {
+    /** Plays a registered sound. [pan] in -1 (left) .. 1 (right). */
+    fun play(name: String, volume: Float = 1f, pitch: Float = 1f, pan: Float = 0f) {
         val id = sounds[name] ?: return
         val v = (volume * sfxVolume).coerceIn(0f, 1f)
-        soundPool.play(id, v, v, 1, 0, pitch.coerceIn(0.5f, 2f))
+        val p = pan.coerceIn(-1f, 1f)
+        val left = v * (1f - p.coerceAtLeast(0f))
+        val right = v * (1f + p.coerceAtMost(0f))
+        soundPool.play(id, left, right, 1, 0, pitch.coerceIn(0.5f, 2f))
+    }
+
+    /**
+     * Positional playback: volume and stereo pan are derived from the world
+     * position relative to [camera] (falls back to simple distance when the
+     * camera is null).
+     */
+    fun playAt(
+        name: String,
+        x: Float,
+        y: Float,
+        camera: com.twodzone.engine.graphics.Camera2D?,
+        maxDistance: Float = 420f,
+        pitch: Float = 1f
+    ) {
+        val camX = camera?.renderX ?: 0f
+        val camY = camera?.renderY ?: 0f
+        val dx = x - camX
+        val dy = y - camY
+        val dist = kotlin.math.sqrt(dx * dx + dy * dy)
+        val volume = (1f - dist / maxDistance).coerceIn(0f, 1f)
+        if (volume <= 0.01f) return
+        val pan = (dx / maxDistance).coerceIn(-1f, 1f)
+        play(name, volume, pitch, pan)
     }
 
     /** Plays (and loops) a music file. Replaces any current music. */

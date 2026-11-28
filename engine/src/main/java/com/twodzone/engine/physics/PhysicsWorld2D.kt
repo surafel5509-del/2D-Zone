@@ -21,6 +21,11 @@ class PhysicsWorld2D {
     private val bodies = ArrayList<Body2D>()
     private val tileMaps = ArrayList<TileMap>()
 
+    /** Broadphase: uniform grid rebuilt each step for near-O(n) pair finding. */
+    private val broadphase = SpatialHash<Body2D>()
+    private val queryScratch = ArrayList<Body2D>()
+    private val rigidIndices = java.util.IdentityHashMap<Body2D, Int>()
+
     private val candidates = ArrayList<Candidate>()
     private val tmpRectA = Rect2()
     private val tmpRectB = Rect2()
@@ -70,6 +75,13 @@ class PhysicsWorld2D {
             }
         }
 
+        // Rebuild the broadphase at current positions.
+        broadphase.clear()
+        for (b in bodies) {
+            if (!b.active || b is Area2D) continue
+            broadphase.insert(b.getAABB(tmpRectA), b)
+        }
+
         // 2. Kinematic bodies: velocity-driven move-and-slide.
         for (b in bodies) {
             if (b is KinematicBody2D && b.active) {
@@ -113,6 +125,8 @@ class PhysicsWorld2D {
         val hits = body.hits
         hits.clear()
         val wasOnFloor = body.isOnFloor
+        val pushVX = body.velocity.x
+        val pushVY = body.velocity.y
         body.isOnFloor = false
         body.isOnWall = false
         body.isOnCeiling = false
@@ -146,6 +160,11 @@ class PhysicsWorld2D {
                     if (dx > 0f) c.rect.left - hx - eps else c.rect.right + hx + eps
                 body.velocity.x = 0f
                 body.isOnWall = true
+                // Kinematic bodies push dynamic bodies they run into.
+                val pushedX = c.body as? RigidBody2D
+                if (pushedX != null && !pushedX.frozen) {
+                    pushedX.velocity.x += pushVX * 0.6f
+                }
                 hits.add(
                     KinematicHit(
                         if (dx > 0f) -1f else 1f, 0f,
@@ -173,6 +192,10 @@ class PhysicsWorld2D {
                     body.isOnFloor = true
                     val mover = c.body as? StaticBody2D
                     if (mover != null) body.groundVelocity.set(mover.velocity)
+                    val pushedY = c.body as? RigidBody2D
+                    if (pushedY != null && !pushedY.frozen) {
+                        pushedY.velocity.y += pushVY * 0.25f
+                    }
                     hits.add(
                         KinematicHit(
                             0f, -1f,
@@ -228,7 +251,9 @@ class PhysicsWorld2D {
     )
 
     private fun gatherCandidates(area: Rect2, self: Body2D, out: MutableList<Candidate>) {
-        for (b in bodies) {
+        queryScratch.clear()
+        broadphase.query(area, queryScratch)
+        for (b in queryScratch) {
             if (b === self || !b.active) continue
             if (b is Area2D || b is KinematicBody2D) continue
             if (!self.collidesWith(b)) continue
@@ -251,8 +276,19 @@ class PhysicsWorld2D {
 
     private fun resolveRigidBodies() {
         val rigid = ArrayList<RigidBody2D>()
+        rigidIndices.clear()
         for (b in bodies) {
-            if (b is RigidBody2D && b.active && !b.frozen) rigid.add(b)
+            if (b is RigidBody2D && b.active && !b.frozen) {
+                rigidIndices[b] = rigid.size
+                rigid.add(b)
+            }
+        }
+
+        // Rebuild the broadphase after integration (positions changed).
+        broadphase.clear()
+        for (b in bodies) {
+            if (!b.active || b is Area2D) continue
+            broadphase.insert(b.getAABB(tmpRectA), b)
         }
 
         for (r in rigid) {
@@ -266,20 +302,40 @@ class PhysicsWorld2D {
                         val cx = rect.centerX
                         val cy = rect.centerY
                         val tileShape = CollisionShape.Box(rect.width * 0.5f, rect.height * 0.5f)
-                    if (Collisions.collide(
-                            r.shape, r.position.x, r.position.y,
-                            tileShape, cx, cy, manifold
-                        )
-                    ) {
-                        applyRigidContact(r, null, 0f, 0f, 0f, 0f)
-                    }
+                        if (Collisions.collide(
+                                r.shape, r.position.x, r.position.y,
+                                tileShape, cx, cy, manifold
+                            )
+                        ) {
+                            applyRigidContact(r, null, 0f, 0f, 0f, 0f)
+                        }
                     }
                 }
             }
-            // Against static & kinematic bodies (immovable obstacles).
-            for (b in bodies) {
+
+            // Against neighbours from the broadphase.
+            queryScratch.clear()
+            broadphase.query(aabb, queryScratch)
+            for (b in queryScratch) {
                 if (b === r || !b.active) continue
-                if (b is RigidBody2D || b is Area2D) continue
+                if (b is Area2D) continue
+
+                val pairIndex = rigidIndices[b]
+                if (pairIndex != null) {
+                    // Rigid vs rigid pair — process each pair once.
+                    if (pairIndex > (rigidIndices[r] ?: -1) && r.collidesWith(b)) {
+                        if (Collisions.collide(
+                                r.shape, r.position.x, r.position.y,
+                                b.shape, b.position.x, b.position.y, manifold
+                            )
+                        ) {
+                            applyRigidPair(r, b as RigidBody2D)
+                        }
+                    }
+                    continue
+                }
+
+                // Static / kinematic obstacle (immovable).
                 if (!r.collidesWith(b)) continue
                 if (Collisions.collide(
                         r.shape, r.position.x, r.position.y,
@@ -287,22 +343,6 @@ class PhysicsWorld2D {
                     )
                 ) {
                     applyRigidContact(r, b, b.velocity.x, b.velocity.y, b.restitution, b.friction)
-                }
-            }
-        }
-
-        // Rigid vs rigid pairs.
-        for (i in rigid.indices) {
-            for (j in i + 1 until rigid.size) {
-                val a = rigid[i]
-                val b = rigid[j]
-                if (!a.collidesWith(b)) continue
-                if (Collisions.collide(
-                        a.shape, a.position.x, a.position.y,
-                        b.shape, b.position.x, b.position.y, manifold
-                    )
-                ) {
-                    applyRigidPair(a, b)
                 }
             }
         }

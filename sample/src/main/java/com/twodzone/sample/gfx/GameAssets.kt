@@ -201,6 +201,7 @@ class GameAssets {
     val heartEmpty: TextureRegion = TextureRegion.of(PixelArt.heart(full = false))
     val flag: TextureRegion = TextureRegion.of(PixelArt.flag())
     val checkpoint: TextureRegion = TextureRegion.of(PixelArt.checkpoint())
+    val crate: TextureRegion = TextureRegion.of(PixelArt.crate())
 
     // ----------------------------------------------------------- backgrounds
     val sky: TextureRegion = TextureRegion.of(PixelArt.skyGradient())

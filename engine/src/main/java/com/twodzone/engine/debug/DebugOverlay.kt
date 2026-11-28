@@ -24,9 +24,16 @@ open class DebugOverlay : Node2D("DebugOverlay") {
         val bodies = scene?.physics?.bodyCount ?: 0
         val tweens = g.tweens.activeCount
 
-        r.drawSolidRect(2f, 2f, 132f, 34f, backgroundColor)
-        r.drawText("FPS  ${"%.0f".format(fps)}", 6f, 12f, 8f, textColor)
-        r.drawText("DRAW ${r.drawCalls}", 6f, 22f, 8f, textColor)
-        r.drawText("BODY $bodies  TWN $tweens", 6f, 32f, 8f, textColor)
+        r.drawSolidRect(2f, 2f, 168f, 54f, backgroundColor)
+        r.drawText("FPS  ${"%.0f".format(fps)}  ${r.backendName}", 6f, 12f, 8f, textColor)
+        r.drawText("DRAW ${r.drawCalls}  BODY $bodies  TWN $tweens", 6f, 22f, 8f, textColor)
+        r.drawText(
+            "UPD ${"%.1f".format(g.stats.updateMs)}ms  RND ${"%.1f".format(g.stats.renderMs)}ms",
+            6f, 32f, 8f, textColor
+        )
+        val cam = r.camera
+        if (cam != null) {
+            r.drawText("CAM ${cam.renderX.toInt()},${cam.renderY.toInt()}", 6f, 42f, 8f, textColor)
+        }
     }
 }
